@@ -1,0 +1,6 @@
+{
+  "name": "VisualForm",
+  "description": "Diseñador visual de interfaces web inspirado en Visual Basic 6 con guardado en formato .ui y exportación a HTML5 único con CDN.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,722 @@
+import {ControlItem, ControlType, VariantStyle} from '../types/ui';
+
+export interface ToolboxItem {
+  type: ControlType;
+  label: string;
+  prefix: string;
+  category: 'Básicos' | 'Campos formateados' | 'Entrada y selección' | 'Contenedores y datos';
+  defaultWidth: number;
+  defaultHeight: number;
+  faIcon: string;
+}
+
+export const TOOLBOX_ITEMS: ToolboxItem[] = [
+  // Básicos
+  {
+    type: 'Label',
+    label: 'Etiqueta',
+    prefix: 'lbl',
+    category: 'Básicos',
+    defaultWidth: 140,
+    defaultHeight: 26,
+    faIcon: 'fa-solid fa-font',
+  },
+  {
+    type: 'TextBox',
+    label: 'Texto',
+    prefix: 'txt',
+    category: 'Básicos',
+    defaultWidth: 200,
+    defaultHeight: 38,
+    faIcon: 'fa-solid fa-i-cursor',
+  },
+  {
+    type: 'TextArea',
+    label: 'Área texto',
+    prefix: 'txa',
+    category: 'Básicos',
+    defaultWidth: 260,
+    defaultHeight: 92,
+    faIcon: 'fa-solid fa-align-left',
+  },
+  {
+    type: 'CommandButton',
+    label: 'Botón',
+    prefix: 'cmd',
+    category: 'Básicos',
+    defaultWidth: 140,
+    defaultHeight: 40,
+    faIcon: 'fa-regular fa-square',
+  },
+  {
+    type: 'Link',
+    label: 'Enlace',
+    prefix: 'lnk',
+    category: 'Básicos',
+    defaultWidth: 140,
+    defaultHeight: 26,
+    faIcon: 'fa-solid fa-link',
+  },
+  {
+    type: 'Image',
+    label: 'Imagen',
+    prefix: 'img',
+    category: 'Básicos',
+    defaultWidth: 180,
+    defaultHeight: 120,
+    faIcon: 'fa-regular fa-image',
+  },
+  {
+    type: 'Icon',
+    label: 'Icono',
+    prefix: 'ico',
+    category: 'Básicos',
+    defaultWidth: 44,
+    defaultHeight: 44,
+    faIcon: 'fa-solid fa-icons',
+  },
+  {
+    type: 'HtmlBlock',
+    label: 'HTML5',
+    prefix: 'htm',
+    category: 'Básicos',
+    defaultWidth: 320,
+    defaultHeight: 160,
+    faIcon: 'fa-solid fa-code',
+  },
+  // Campos formateados
+  {
+    type: 'PhoneInput',
+    label: 'Teléfono',
+    prefix: 'tel',
+    category: 'Campos formateados',
+    defaultWidth: 200,
+    defaultHeight: 38,
+    faIcon: 'fa-solid fa-phone',
+  },
+  {
+    type: 'EmailInput',
+    label: 'Email',
+    prefix: 'ema',
+    category: 'Campos formateados',
+    defaultWidth: 220,
+    defaultHeight: 38,
+    faIcon: 'fa-regular fa-envelope',
+  },
+  {
+    type: 'AccountInput',
+    label: 'Cuenta / IBAN',
+    prefix: 'iba',
+    category: 'Campos formateados',
+    defaultWidth: 260,
+    defaultHeight: 38,
+    faIcon: 'fa-solid fa-credit-card',
+  },
+  {
+    type: 'AgeInput',
+    label: 'Edad',
+    prefix: 'eda',
+    category: 'Campos formateados',
+    defaultWidth: 110,
+    defaultHeight: 38,
+    faIcon: 'fa-solid fa-cake-candles',
+  },
+  // Entrada y selección
+  {
+    type: 'CheckBox',
+    label: 'Casilla',
+    prefix: 'chk',
+    category: 'Entrada y selección',
+    defaultWidth: 180,
+    defaultHeight: 28,
+    faIcon: 'fa-regular fa-square-check',
+  },
+  {
+    type: 'RadioButton',
+    label: 'Opción',
+    prefix: 'opt',
+    category: 'Entrada y selección',
+    defaultWidth: 160,
+    defaultHeight: 28,
+    faIcon: 'fa-regular fa-circle-dot',
+  },
+  {
+    type: 'ComboBox',
+    label: 'Desplegable',
+    prefix: 'cbo',
+    category: 'Entrada y selección',
+    defaultWidth: 200,
+    defaultHeight: 38,
+    faIcon: 'fa-solid fa-caret-down',
+  },
+  {
+    type: 'ListBox',
+    label: 'Lista',
+    prefix: 'lst',
+    category: 'Entrada y selección',
+    defaultWidth: 200,
+    defaultHeight: 112,
+    faIcon: 'fa-solid fa-list',
+  },
+  {
+    type: 'DateInput',
+    label: 'Fecha',
+    prefix: 'dat',
+    category: 'Entrada y selección',
+    defaultWidth: 180,
+    defaultHeight: 38,
+    faIcon: 'fa-regular fa-calendar',
+  },
+  {
+    type: 'Range',
+    label: 'Deslizador',
+    prefix: 'rng',
+    category: 'Entrada y selección',
+    defaultWidth: 200,
+    defaultHeight: 34,
+    faIcon: 'fa-solid fa-sliders',
+  },
+  {
+    type: 'Toggle',
+    label: 'Interruptor',
+    prefix: 'tgl',
+    category: 'Entrada y selección',
+    defaultWidth: 170,
+    defaultHeight: 30,
+    faIcon: 'fa-solid fa-toggle-on',
+  },
+  // Contenedores y datos
+  {
+    type: 'Frame',
+    label: 'Marco',
+    prefix: 'fra',
+    category: 'Contenedores y datos',
+    defaultWidth: 320,
+    defaultHeight: 190,
+    faIcon: 'fa-regular fa-object-group',
+  },
+  {
+    type: 'Card',
+    label: 'Tarjeta',
+    prefix: 'crd',
+    category: 'Contenedores y datos',
+    defaultWidth: 260,
+    defaultHeight: 130,
+    faIcon: 'fa-solid fa-window-maximize',
+  },
+  {
+    type: 'Alert',
+    label: 'Aviso',
+    prefix: 'alr',
+    category: 'Contenedores y datos',
+    defaultWidth: 320,
+    defaultHeight: 54,
+    faIcon: 'fa-solid fa-circle-info',
+  },
+  {
+    type: 'Badge',
+    label: 'Insignia',
+    prefix: 'bdg',
+    category: 'Contenedores y datos',
+    defaultWidth: 96,
+    defaultHeight: 26,
+    faIcon: 'fa-solid fa-tag',
+  },
+  {
+    type: 'ProgressBar',
+    label: 'Progreso',
+    prefix: 'prg',
+    category: 'Contenedores y datos',
+    defaultWidth: 240,
+    defaultHeight: 24,
+    faIcon: 'fa-solid fa-bars-progress',
+  },
+  {
+    type: 'Table',
+    label: 'DataGrid',
+    prefix: 'tbl',
+    category: 'Contenedores y datos',
+    defaultWidth: 460,
+    defaultHeight: 180,
+    faIcon: 'fa-solid fa-table',
+  },
+  {
+    type: 'Divider',
+    label: 'Separador',
+    prefix: 'div',
+    category: 'Contenedores y datos',
+    defaultWidth: 300,
+    defaultHeight: 12,
+    faIcon: 'fa-solid fa-minus',
+  },
+];
+
+export const TOOLBOX_CATEGORIES: ToolboxItem['category'][] = [
+  'Básicos',
+  'Campos formateados',
+  'Entrada y selección',
+  'Contenedores y datos',
+];
+
+export const VARIANT_COLORS: Record<
+  VariantStyle,
+  {bg: string; text: string; border: string; softBg: string; softText: string; softBorder: string}
+> = {
+  primary: {
+    bg: '#1d4ed8',
+    text: '#ffffff',
+    border: '#1e40af',
+    softBg: '#eff6ff',
+    softText: '#1e3a8a',
+    softBorder: '#bfdbfe',
+  },
+  secondary: {
+    bg: '#475569',
+    text: '#ffffff',
+    border: '#334155',
+    softBg: '#f1f5f9',
+    softText: '#334155',
+    softBorder: '#cbd5e1',
+  },
+  success: {
+    bg: '#15803d',
+    text: '#ffffff',
+    border: '#166534',
+    softBg: '#f0fdf4',
+    softText: '#14532d',
+    softBorder: '#bbf7d0',
+  },
+  danger: {
+    bg: '#b91c1c',
+    text: '#ffffff',
+    border: '#991b1b',
+    softBg: '#fef2f2',
+    softText: '#7f1d1d',
+    softBorder: '#fecaca',
+  },
+  warning: {
+    bg: '#b45309',
+    text: '#ffffff',
+    border: '#92400e',
+    softBg: '#fffbeb',
+    softText: '#78350f',
+    softBorder: '#fde68a',
+  },
+  info: {
+    bg: '#0369a1',
+    text: '#ffffff',
+    border: '#075985',
+    softBg: '#f0f9ff',
+    softText: '#0c4a6e',
+    softBorder: '#bae6fd',
+  },
+  light: {
+    bg: '#f8fafc',
+    text: '#0f172a',
+    border: '#cbd5e1',
+    softBg: '#f8fafc',
+    softText: '#334155',
+    softBorder: '#e2e8f0',
+  },
+  dark: {
+    bg: '#0f172a',
+    text: '#ffffff',
+    border: '#020617',
+    softBg: '#e2e8f0',
+    softText: '#0f172a',
+    softBorder: '#94a3b8',
+  },
+  outline: {
+    bg: 'transparent',
+    text: '#1d4ed8',
+    border: '#1d4ed8',
+    softBg: '#ffffff',
+    softText: '#1d4ed8',
+    softBorder: '#93c5fd',
+  },
+};
+
+export const FONT_OPTIONS = [
+  'DM Sans',
+  'Plus Jakarta Sans',
+  'Lora',
+  'JetBrains Mono',
+  'Arial',
+  'Georgia',
+];
+
+export const POPULAR_FA_ICONS = [
+  'fa-solid fa-floppy-disk',
+  'fa-solid fa-paper-plane',
+  'fa-solid fa-check',
+  'fa-solid fa-xmark',
+  'fa-solid fa-plus',
+  'fa-solid fa-trash',
+  'fa-solid fa-pen',
+  'fa-solid fa-magnifying-glass',
+  'fa-solid fa-user',
+  'fa-solid fa-users',
+  'fa-solid fa-envelope',
+  'fa-solid fa-lock',
+  'fa-solid fa-phone',
+  'fa-solid fa-building',
+  'fa-solid fa-chart-line',
+  'fa-solid fa-folder-open',
+  'fa-solid fa-file-export',
+  'fa-solid fa-download',
+  'fa-solid fa-upload',
+  'fa-solid fa-gear',
+  'fa-solid fa-bell',
+  'fa-solid fa-calendar-days',
+  'fa-solid fa-circle-info',
+  'fa-solid fa-triangle-exclamation',
+  'fa-solid fa-shield-halved',
+  'fa-solid fa-arrow-right',
+  'fa-solid fa-house',
+  'fa-solid fa-cart-shopping',
+  'fa-solid fa-credit-card',
+  'fa-solid fa-database',
+  'fa-solid fa-table',
+  'fa-solid fa-rotate',
+];
+
+export function generateControlName(type: ControlType, existing: ControlItem[]): string {
+  const def = TOOLBOX_ITEMS.find((t) => t.type === type);
+  const prefix = def ? def.prefix : 'ctl';
+  let idx = 1;
+  const used = new Set(existing.map((c) => c.name.toLowerCase()));
+  while (used.has(`${prefix}${idx}`.toLowerCase())) {
+    idx += 1;
+  }
+  return `${prefix}${idx}`;
+}
+
+export function generateFormName(existingNames: string[]): string {
+  let idx = 1;
+  const used = new Set(existingNames.map((n) => n.toLowerCase()));
+  while (used.has(`frmForm${idx}`.toLowerCase())) {
+    idx += 1;
+  }
+  return `frmForm${idx}`;
+}
+
+export function createDefaultControl(
+  type: ControlType,
+  left: number,
+  top: number,
+  existing: ControlItem[],
+  fontFamily = 'DM Sans',
+): ControlItem {
+  const def = TOOLBOX_ITEMS.find((t) => t.type === type)!;
+  const maxZ = existing.reduce((m, c) => Math.max(m, c.zIndex), 0);
+  const id = `ctl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const name = generateControlName(type, existing);
+
+  const base: ControlItem = {
+    id,
+    name,
+    type,
+    left,
+    top,
+    width: def.defaultWidth,
+    height: def.defaultHeight,
+    zIndex: maxZ + 1,
+    text: def.label,
+    backColor: 'transparent',
+    foreColor: '#0f172a',
+    borderColor: '#cbd5e1',
+    borderWidth: 0,
+    borderRadius: 6,
+    opacity: 1,
+    shadow: 'none',
+    fontFamily,
+    fontSize: 13,
+    fontWeight: '400',
+    textAlign: 'left',
+    variant: 'primary',
+    enabled: true,
+    visible: true,
+    locked: false,
+    onClickAction: 'none',
+    customClass: '',
+  };
+
+  switch (type) {
+    case 'Label':
+      return {
+        ...base,
+        text: 'Etiqueta de texto',
+        fontSize: 13,
+        fontWeight: '500',
+        foreColor: '#1e293b',
+      };
+    case 'TextBox':
+      return {
+        ...base,
+        text: '',
+        placeholder: 'Escribe aquí...',
+        inputType: 'text',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        required: false,
+      };
+    case 'PhoneInput':
+      return {
+        ...base,
+        text: '',
+        placeholder: '+34 600 123 456',
+        inputType: 'tel',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        iconClass: 'fa-solid fa-phone',
+        required: false,
+      };
+    case 'EmailInput':
+      return {
+        ...base,
+        text: '',
+        placeholder: 'correo@empresa.es',
+        inputType: 'email',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        iconClass: 'fa-regular fa-envelope',
+        required: false,
+      };
+    case 'AccountInput':
+      return {
+        ...base,
+        text: '',
+        placeholder: 'ES91 2100 0418 4502 0005 1332',
+        inputType: 'text',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        fontFamily: 'JetBrains Mono',
+        fontSize: 12,
+        iconClass: 'fa-solid fa-credit-card',
+        required: false,
+      };
+    case 'AgeInput':
+      return {
+        ...base,
+        text: '',
+        placeholder: '0 - 120',
+        inputType: 'number',
+        min: 0,
+        max: 120,
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        textAlign: 'right',
+        required: false,
+      };
+    case 'TextArea':
+      return {
+        ...base,
+        text: '',
+        placeholder: 'Escribe un comentario o detalle...',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        required: false,
+      };
+    case 'CommandButton':
+      return {
+        ...base,
+        text: 'Guardar',
+        backColor: '#1d4ed8',
+        foreColor: '#ffffff',
+        borderColor: '#1e40af',
+        borderWidth: 1,
+        fontWeight: '600',
+        textAlign: 'center',
+        variant: 'primary',
+        iconClass: 'fa-solid fa-floppy-disk',
+        onClickAction: 'saveRecord',
+        actionMessage: 'Registro guardado en JsonStorage.',
+      };
+    case 'Link':
+      return {
+        ...base,
+        text: 'Más información',
+        foreColor: '#1d4ed8',
+        href: 'https://example.com',
+        fontWeight: '500',
+      };
+    case 'Image':
+      return {
+        ...base,
+        text: 'Imagen',
+        alt: 'Imagen de muestra',
+        src: '',
+        backColor: '#e2e8f0',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        borderRadius: 8,
+      };
+    case 'Icon':
+      return {
+        ...base,
+        text: '',
+        iconClass: 'fa-solid fa-shield-halved',
+        foreColor: '#1d4ed8',
+        fontSize: 28,
+        textAlign: 'center',
+      };
+    case 'CheckBox':
+      return {
+        ...base,
+        text: 'Activo',
+        checked: false,
+        foreColor: '#1e293b',
+      };
+    case 'RadioButton':
+      return {
+        ...base,
+        text: 'Opción seleccionada',
+        groupName: 'grupo1',
+        checked: false,
+        foreColor: '#1e293b',
+      };
+    case 'ComboBox':
+      return {
+        ...base,
+        text: 'Opción 1',
+        items: ['Opción 1', 'Opción 2', 'Opción 3'],
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+      };
+    case 'ListBox':
+      return {
+        ...base,
+        text: 'Elemento A',
+        items: ['Elemento A', 'Elemento B', 'Elemento C', 'Elemento D'],
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+      };
+    case 'DateInput':
+      return {
+        ...base,
+        text: '2026-12-19',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+      };
+    case 'Range':
+      return {
+        ...base,
+        text: 'Satisfacción',
+        value: 70,
+        min: 0,
+        max: 100,
+        step: 1,
+        foreColor: '#1d4ed8',
+      };
+    case 'Toggle':
+      return {
+        ...base,
+        text: 'Notificaciones activas',
+        checked: true,
+        foreColor: '#1e293b',
+      };
+    case 'Frame':
+      return {
+        ...base,
+        text: 'Datos principales',
+        zIndex: Math.max(0, existing.reduce((m, c) => Math.min(m, c.zIndex), 1) - 1),
+        backColor: '#ffffff',
+        foreColor: '#334155',
+        borderColor: '#cbd5e1',
+        borderWidth: 1,
+        borderRadius: 6,
+        fontWeight: '600',
+      };
+    case 'Card':
+      return {
+        ...base,
+        text: 'Resumen mensual',
+        subText: '€ 18.420',
+        backColor: '#ffffff',
+        foreColor: '#0f172a',
+        borderColor: '#e2e8f0',
+        borderWidth: 1,
+        borderRadius: 8,
+        shadow: 'sm',
+        iconClass: 'fa-solid fa-chart-line',
+        variant: 'primary',
+      };
+    case 'Alert':
+      return {
+        ...base,
+        text: 'Revisa los campos obligatorios antes de guardar.',
+        variant: 'info',
+        borderWidth: 1,
+        borderRadius: 6,
+        iconClass: 'fa-solid fa-circle-info',
+        fontSize: 13,
+      };
+    case 'Badge':
+      return {
+        ...base,
+        text: 'Activo',
+        variant: 'success',
+        borderRadius: 4,
+        fontSize: 12,
+        fontWeight: '600',
+        textAlign: 'center',
+      };
+    case 'ProgressBar':
+      return {
+        ...base,
+        text: 'Completado',
+        value: 68,
+        min: 0,
+        max: 100,
+        variant: 'primary',
+        backColor: '#e2e8f0',
+        borderRadius: 6,
+      };
+    case 'Table':
+      return {
+        ...base,
+        text: 'Registros',
+        columns: ['Nombre', 'Teléfono', 'Activo'],
+        rows: [
+          ['Comercial Norte', '600 112 233', 'Sí'],
+          ['Estudio Sur', '611 445 566', 'No'],
+        ],
+        dataEntity: '',
+        dataRefreshOnLoad: true,
+        showRowActions: true,
+        backColor: '#ffffff',
+        borderColor: '#cbd5e1',
+        borderWidth: 1,
+        borderRadius: 6,
+      };
+    case 'Divider':
+      return {
+        ...base,
+        text: '',
+        borderColor: '#cbd5e1',
+        borderWidth: 1,
+      };
+    case 'HtmlBlock':
+      return {
+        ...base,
+        text: 'HTML5',
+        backColor: 'transparent',
+        borderColor: 'transparent',
+        borderWidth: 0,
+        borderRadius: 0,
+        shadow: 'none',
+        zIndex: Math.max(maxZ + 1, 20),
+        htmlContent:
+          '<h2 style="margin:0 0 6px;font-size:20px;font-weight:700;color:#0f172a;">Título HTML5</h2>\n<p style="margin:0;font-size:14px;color:#334155;">Doble clic para editar este bloque con etiquetas HTML5.</p>',
+      };
+  }
+}
