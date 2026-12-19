@@ -1014,17 +1014,17 @@ function vfOpenFloatingWindow(meta, editPayload) {
     : "position:fixed;left:" + left + "px;top:" + top + "px;width:" + w + "px;height:" + h + "px;z-index:" + (++vfFloatZ) + ";display:flex;flex-direction:column;background:#ffffff;border:1px solid #64748b;border-radius:8px;box-shadow:0 24px 56px rgba(15,23,42,0.34);overflow:hidden;min-width:260px;min-height:140px;";
 
   var bar = document.createElement("div");
-  bar.style.cssText = "height:38px;padding:0 10px 0 12px;background:" + meta.titleBarColor + ";color:" + meta.titleTextColor + ";display:flex;align-items:center;justify-content:space-between;cursor:" + (isMobile ? "default" : "move") + ";user-select:none;flex-shrink:0;";
+  bar.style.cssText = "height:" + (isMobile ? "44px" : "38px") + ";padding:0 10px 0 12px;background:" + meta.titleBarColor + ";color:" + meta.titleTextColor + ";display:flex;align-items:center;justify-content:space-between;cursor:" + (isMobile ? "default" : "move") + ";user-select:none;-webkit-user-select:none;touch-action:" + (isMobile ? "manipulation" : "none") + ";flex-shrink:0;";
   bar.innerHTML = "<span style='font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'>" + vfEscape(meta.caption) + "</span>" +
-    "<div style='display:flex;align-items:center;gap:4px;flex-shrink:0;'>" +
-    (isMobile ? "" : "<button type='button' data-act='min' title='Minimizar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:12px;'>−</button>") +
-    (isMobile ? "" : "<button type='button' data-act='max' title='Maximizar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:11px;'>□</button>") +
-    "<button type='button' data-act='close' title='Cerrar' style='width:24px;height:24px;border:0;border-radius:4px;background:rgba(239,68,68,0.85);color:#fff;cursor:pointer;font-size:14px;line-height:1;'>×</button>" +
+    "<div style='display:flex;align-items:center;gap:6px;flex-shrink:0;'>" +
+    (isMobile ? "" : "<button type='button' data-act='min' title='Minimizar' style='width:24px;height:24px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:12px;touch-action:manipulation;'>−</button>") +
+    (isMobile ? "" : "<button type='button' data-act='max' title='Maximizar' style='width:24px;height:24px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:11px;touch-action:manipulation;'>□</button>") +
+    "<button type='button' data-act='close' title='Cerrar' style='width:" + (isMobile ? "32px" : "24px") + ";height:" + (isMobile ? "32px" : "24px") + ";border:0;border-radius:4px;background:rgba(239,68,68,0.88);color:#fff;cursor:pointer;font-size:" + (isMobile ? "18px" : "14px") + ";line-height:1;touch-action:manipulation;'>×</button>" +
     "</div>";
 
   var body = document.createElement("div");
   body.className = "vf-float-body";
-  body.style.cssText = "position:relative;flex:1;min-height:0;background:#ffffff;";
+  body.style.cssText = "position:relative;flex:1;min-height:0;background:#ffffff;-webkit-overflow-scrolling:touch;";
 
   var iframe = document.createElement("iframe");
   iframe.src = (meta.filename || (meta.name + ".html")) + "?vfEmbed=1" + (editPayload ? "&vfEdit=1" : "");
@@ -1044,7 +1044,7 @@ function vfOpenFloatingWindow(meta, editPayload) {
 
   var resizer = document.createElement("div");
   resizer.title = "Redimensionar ventana";
-  resizer.style.cssText = "position:absolute;right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize;z-index:30;background:linear-gradient(135deg,transparent 50%,#64748b 50%);";
+  resizer.style.cssText = "position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;z-index:30;touch-action:none;background:linear-gradient(135deg,transparent 50%,#64748b 50%);";
   win.appendChild(bar);
   win.appendChild(body);
   win.appendChild(resizer);
@@ -1052,11 +1052,35 @@ function vfOpenFloatingWindow(meta, editPayload) {
 
   var prevRect = null;
   var minimized = false;
+  var mode = null, sx = 0, sy = 0, sl = 0, st = 0, sw = 0, sh = 0;
+
+  function onWinMove(e) {
+    if (!mode) return;
+    if (mode === "drag") {
+      win.style.left = Math.max(0, sl + (e.clientX - sx)) + "px";
+      win.style.top = Math.max(0, st + (e.clientY - sy)) + "px";
+    } else if (mode === "resize") {
+      win.style.width = Math.max(260, sw + (e.clientX - sx)) + "px";
+      win.style.height = Math.max(140, sh + (e.clientY - sy)) + "px";
+    }
+  }
+  function onWinUp() {
+    if (mode) { mode = null; shield.style.display = "none"; }
+  }
+  window.addEventListener("pointermove", onWinMove);
+  window.addEventListener("pointerup", onWinUp);
+  window.addEventListener("pointercancel", onWinUp);
+
   var minBtn = bar.querySelector("[data-act='min']");
   var maxBtn = bar.querySelector("[data-act='max']");
   var closeBtn = bar.querySelector("[data-act='close']");
   if (isMobile) resizer.style.display = "none";
-  if (closeBtn) closeBtn.addEventListener("click", function () { win.remove(); });
+  if (closeBtn) closeBtn.addEventListener("click", function () {
+    window.removeEventListener("pointermove", onWinMove);
+    window.removeEventListener("pointerup", onWinUp);
+    window.removeEventListener("pointercancel", onWinUp);
+    win.remove();
+  });
   if (minBtn) minBtn.addEventListener("click", function () {
     minimized = !minimized;
     body.style.display = minimized ? "none" : "block";
@@ -1076,34 +1100,22 @@ function vfOpenFloatingWindow(meta, editPayload) {
     }
   });
 
-  win.addEventListener("mousedown", function () { win.style.zIndex = String(++vfFloatZ); });
+  win.addEventListener("pointerdown", function () { win.style.zIndex = String(++vfFloatZ); });
 
-  var mode = null, sx = 0, sy = 0, sl = 0, st = 0, sw = 0, sh = 0;
   if (!isMobile) {
-    bar.addEventListener("mousedown", function (e) {
+    bar.addEventListener("pointerdown", function (e) {
       if (e.target.closest("button")) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       mode = "drag"; sx = e.clientX; sy = e.clientY; sl = win.offsetLeft; st = win.offsetTop;
       shield.style.display = "block";
     });
-    resizer.addEventListener("mousedown", function (e) {
+    resizer.addEventListener("pointerdown", function (e) {
       e.stopPropagation();
+      if (e.pointerType === "mouse" && e.button !== 0) return;
       mode = "resize"; sx = e.clientX; sy = e.clientY; sw = win.offsetWidth; sh = win.offsetHeight;
       shield.style.display = "block";
     });
   }
-  window.addEventListener("mousemove", function (e) {
-    if (!mode) return;
-    if (mode === "drag") {
-      win.style.left = Math.max(0, sl + (e.clientX - sx)) + "px";
-      win.style.top = Math.max(0, st + (e.clientY - sy)) + "px";
-    } else if (mode === "resize") {
-      win.style.width = Math.max(260, sw + (e.clientX - sx)) + "px";
-      win.style.height = Math.max(140, sh + (e.clientY - sy)) + "px";
-    }
-  });
-  window.addEventListener("mouseup", function () {
-    if (mode) { mode = null; shield.style.display = "none"; }
-  });
 }
 
 function vfOpenForm(formName) {
@@ -1242,19 +1254,22 @@ function vfFitResponsive() {
     if (win && bar) {
       var dragging = false, sx = 0, sy = 0, tx = 0, ty = 0;
       bar.style.cursor = window.innerWidth <= 640 ? "default" : "move";
-      bar.addEventListener("mousedown", function (e) {
+      bar.style.touchAction = window.innerWidth <= 640 ? "manipulation" : "none";
+      bar.addEventListener("pointerdown", function (e) {
         if (window.innerWidth <= 640 || e.target.closest("button")) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
         dragging = true;
         sx = e.clientX - tx;
         sy = e.clientY - ty;
       });
-      window.addEventListener("mousemove", function (e) {
+      window.addEventListener("pointermove", function (e) {
         if (!dragging) return;
         tx = e.clientX - sx;
         ty = e.clientY - sy;
         win.style.transform = "translate(" + tx + "px," + ty + "px)";
       });
-      window.addEventListener("mouseup", function () { dragging = false; });
+      window.addEventListener("pointerup", function () { dragging = false; });
+      window.addEventListener("pointercancel", function () { dragging = false; });
     }
   }
 
@@ -1560,6 +1575,7 @@ ${headLinks.join('\n')}
     }
     .vf-viewport { ${viewportCss} }
     .vf-window { ${windowCss} }
+    .vf-btn, .vf-link, .vf-row-edit, .vf-row-del, button, input[type="checkbox"], input[type="radio"] { touch-action: manipulation; }
     .vf-btn:hover:not(:disabled) { filter: brightness(0.95); }
     .vf-btn:active:not(:disabled) { transform: translateY(1px); }
     .vf-table-wrap tbody tr:nth-child(odd) { background-color: #ffffff; }

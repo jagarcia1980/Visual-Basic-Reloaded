@@ -36,6 +36,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
   const [reloadKey, setReloadKey] = useState(0);
   const [floats, setFloats] = useState<FloatingWinState[]>([]);
   const [frameScale, setFrameScale] = useState(1);
+  const [draggingFloat, setDraggingFloat] = useState(false);
   const [mainEdit, setMainEdit] = useState<{
     formId: string;
     record: Record<string, unknown>;
@@ -197,9 +198,9 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
     return () => window.removeEventListener('message', handleMsg);
   }, [doc.forms, onSaveStorageUri, onSelectForm]);
 
-  // Drag & resize floating windows inside PreviewPane
+  // Drag & resize floating windows inside PreviewPane (mouse, touch, stylus)
   useEffect(() => {
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d) return;
       const dx = e.clientX - d.sx;
@@ -223,17 +224,23 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
       );
     };
     const onUp = () => {
-      dragRef.current = null;
+      if (dragRef.current) {
+        dragRef.current = null;
+        setDraggingFloat(false);
+      }
     };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
   }, []);
 
-  const startFloatDrag = (e: React.MouseEvent, w: FloatingWinState, mode: 'drag' | 'resize') => {
+  const startFloatDrag = (e: React.PointerEvent, w: FloatingWinState, mode: 'drag' | 'resize') => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
     setFloats((prev) =>
       prev.map((item) =>
@@ -247,6 +254,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
       sy: e.clientY,
       orig: {left: w.left, top: w.top, width: w.width, height: w.height},
     };
+    setDraggingFloat(true);
   };
 
   return (
@@ -389,7 +397,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
           return (
             <div
               key={w.id}
-              onMouseDown={() =>
+              onPointerDown={() =>
                 setFloats((prev) =>
                   prev.map((item) =>
                     item.id === w.id ? {...item, zIndex: ++zCounterRef.current} : item,
@@ -418,7 +426,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
               }`}
             >
               <div
-                onMouseDown={(e) => {
+                onPointerDown={(e) => {
                   if (!isFull) startFloatDrag(e, w, 'drag');
                 }}
                 style={{
@@ -426,7 +434,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
                   color: w.entry.form.titleTextColor,
                 }}
                 className={`h-[38px] px-3 flex items-center justify-between select-none shrink-0 ${
-                  isFull ? 'cursor-default' : 'cursor-move'
+                  isFull ? 'cursor-default' : 'cursor-move touch-none'
                 }`}
               >
                 <span className="text-xs font-semibold truncate">{w.entry.form.caption}</span>
@@ -510,11 +518,14 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
                     sandbox="allow-scripts allow-forms allow-same-origin"
                     className="w-full h-full border-0 bg-white"
                   />
-                  {!w.maximized && (
+                  {draggingFloat && (
+                    <div className="absolute inset-0 z-20" aria-hidden="true" />
+                  )}
+                  {!isFull && (
                     <div
-                      onMouseDown={(e) => startFloatDrag(e, w, 'resize')}
+                      onPointerDown={(e) => startFloatDrag(e, w, 'resize')}
                       title="Redimensionar ventana"
-                      className="w-3.5 h-3.5 absolute right-0 bottom-0 cursor-nwse-resize"
+                      className="w-4 h-4 absolute right-0 bottom-0 cursor-nwse-resize touch-none z-30"
                       style={{
                         background:
                           'linear-gradient(135deg, transparent 50%, rgba(71,85,105,0.85) 50%)',
