@@ -564,6 +564,9 @@ function renderControlHtml(
       const targetEditForm = (ctl.editFormTarget || '').trim();
       const hasActions = Boolean(boundEntity) && (ctl.showRowActions || Boolean(targetEditForm));
       const headHtml =
+        (hasActions
+          ? '<th style="padding:8px 12px;text-align:left;font-size:12px;font-weight:600;color:#475569;background:#f1f5f9;border-bottom:1px solid #cbd5e1;white-space:nowrap;">Acciones</th>'
+          : '') +
         displayCols
           .map(
             (col) =>
@@ -571,22 +574,36 @@ function renderControlHtml(
                 col,
               )}</th>`,
           )
-          .join('') +
-        (hasActions
-          ? '<th style="padding:8px 12px;text-align:right;font-size:12px;font-weight:600;color:#475569;background:#f1f5f9;border-bottom:1px solid #cbd5e1;white-space:nowrap;">Acciones</th>'
-          : '');
+          .join('');
+      const formatStaticCell = (raw: unknown): string => {
+        if (typeof raw === 'boolean') {
+          return `<td style="padding:8px 12px;text-align:center;border-bottom:1px solid #e2e8f0;vertical-align:middle;"><input type="checkbox"${
+            raw ? ' checked' : ''
+          } disabled style="width:16px;height:16px;accent-color:#1d4ed8;cursor:default;" /></td>`;
+        }
+        const str = raw == null ? '' : String(raw).trim();
+        if (
+          str &&
+          !/^\s*(javascript|vbscript|data):/i.test(str) &&
+          /\.(jpe?g|png|webp|gif|svg|bmp|avif)(?:[?#].*)?$/i.test(str)
+        ) {
+          return `<td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;vertical-align:middle;"><img src="${escapeHtml(
+            safeHref(str),
+          )}" alt="Imagen" loading="lazy" style="height:150px;width:auto;max-width:none;object-fit:contain;border-radius:4px;display:block;" /></td>`;
+        }
+        return `<td style="padding:8px 12px;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0;font-variant-numeric:tabular-nums;vertical-align:middle;">${escapeHtml(
+          raw == null ? '' : String(raw),
+        )}</td>`;
+      };
       const bodyHtml = rows.length
         ? rows
             .map(
               (row) =>
-                `<tr>${displayCols
-                  .map(
-                    (_, i) =>
-                      `<td style="padding:8px 12px;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0;font-variant-numeric:tabular-nums;">${escapeHtml(
-                        row[i] ?? '',
-                      )}</td>`,
-                  )
-                  .join('')}</tr>`,
+                `<tr>${
+                  hasActions
+                    ? '<td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;white-space:nowrap;vertical-align:middle;"></td>'
+                    : ''
+                }${displayCols.map((_, i) => formatStaticCell(row[i] ?? '')).join('')}</tr>`,
             )
             .join('')
         : boundEntity
@@ -861,9 +878,11 @@ function vfRenderTable(wrap, records) {
   if (cols.length === 0) cols = ["(sin columnas)"];
   var table = wrap.querySelector("table");
   if (!table) return;
-  var thead = "<tr>" + cols.map(function (c) {
+  var thead = "<tr>" + (hasActions ? "<th style='padding:8px 12px;text-align:left;font-size:12px;font-weight:600;color:#475569;background:#f1f5f9;border-bottom:1px solid #cbd5e1;white-space:nowrap;'>Acciones</th>" : "") + cols.map(function (c) {
     return "<th style='padding:8px 12px;text-align:left;font-size:12px;font-weight:600;color:#475569;background:#f1f5f9;border-bottom:1px solid #cbd5e1;white-space:nowrap;'>" + vfEscape(c) + "</th>";
-  }).join("") + (hasActions ? "<th style='padding:8px 12px;text-align:right;font-size:12px;font-weight:600;color:#475569;background:#f1f5f9;border-bottom:1px solid #cbd5e1;white-space:nowrap;'>Acciones</th>" : "") + "</tr>";
+  }).join("") + "</tr>";
+  var imgExtRe = /\\.(jpe?g|png|webp|gif|svg|bmp|avif)(?:[?#].*)?$/i;
+  var unsafeSchemeRe = /^\\s*(javascript|vbscript|data):/i;
   var tbody = "";
   if (records.length === 0) {
     tbody = "<tr><td colspan='" + (cols.length + (hasActions ? 1 : 0)) + "' style='padding:24px;text-align:center;color:#64748b;font-size:13px;'>No hay registros guardados en " + vfEscape(entity) + ".</td></tr>";
@@ -871,8 +890,14 @@ function vfRenderTable(wrap, records) {
     tbody = records.map(function (rec, idx) {
       var cells = cols.map(function (c) {
         var val = rec[c];
-        if (typeof val === "boolean") val = val ? "Sí" : "No";
-        return "<td style='padding:8px 12px;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0;font-variant-numeric:tabular-nums;white-space:nowrap;'>" + vfEscape(val == null ? "" : val) + "</td>";
+        if (typeof val === "boolean") {
+          return "<td style='padding:8px 12px;text-align:center;border-bottom:1px solid #e2e8f0;vertical-align:middle;'><input type='checkbox' " + (val ? "checked " : "") + "disabled aria-label='" + vfEscape(val ? "Sí" : "No") + "' style='width:16px;height:16px;accent-color:#1d4ed8;cursor:default;' /></td>";
+        }
+        var strVal = val == null ? "" : String(val).trim();
+        if (strVal && !unsafeSchemeRe.test(strVal) && imgExtRe.test(strVal)) {
+          return "<td style='padding:8px 12px;border-bottom:1px solid #e2e8f0;vertical-align:middle;'><img src='" + vfEscape(strVal) + "' alt='" + vfEscape(c) + "' loading='lazy' style='height:150px;width:auto;max-width:none;object-fit:contain;border-radius:4px;display:block;' /></td>";
+        }
+        return "<td style='padding:8px 12px;font-size:13px;color:#1e293b;border-bottom:1px solid #e2e8f0;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle;'>" + vfEscape(val == null ? "" : val) + "</td>";
       }).join("");
       var actBtns = "";
       if (allowEdit) {
@@ -881,8 +906,8 @@ function vfRenderTable(wrap, records) {
       if (allowDelete) {
         actBtns += "<button type='button' data-vf-del='" + idx + "' class='vf-row-del' title='Eliminar registro'>Eliminar</button>";
       }
-      var act = hasActions ? "<td style='padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;white-space:nowrap;'>" + actBtns + "</td>" : "";
-      return "<tr>" + cells + act + "</tr>";
+      var act = hasActions ? "<td style='padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:left;white-space:nowrap;vertical-align:middle;'>" + actBtns + "</td>" : "";
+      return "<tr>" + act + cells + "</tr>";
     }).join("");
   }
   table.innerHTML = "<thead>" + thead + "</thead><tbody>" + tbody + "</tbody>";
@@ -1091,6 +1116,20 @@ function vfOpenForm(formName) {
   window.location.href = (meta && meta.filename) ? meta.filename : (formName + ".html");
 }
 
+function vfCloseForm() {
+  if (window.parent && window.parent !== window) {
+    try {
+      window.parent.postMessage({ type: "vf-close-form", formName: VF_CURRENT_FORM }, "*");
+      return;
+    } catch (e) {}
+  }
+  if (window.history && window.history.length > 1) {
+    window.history.back();
+  } else {
+    try { window.close(); } catch (e) {}
+  }
+}
+
 function vfFitResponsive() {
   if (VF_EXPORT_MODE === "bootstrap-flow") return;
   var vw = window.innerWidth || document.documentElement.clientWidth || VF_BASE_W;
@@ -1196,11 +1235,16 @@ function vfFitResponsive() {
     vfLoadDataGrid(wrap.id, false);
   });
 
-  // Refresh DataGrids when child floating window saves a record, or load record to edit
+  // Refresh DataGrids when child floating window saves a record, close floating window, or load record to edit
   window.addEventListener("message", function (e) {
     if (!e.data || typeof e.data !== "object") return;
     if (e.data.type === "vf-record-saved") {
       vfLoadDataGrid("", false);
+    } else if (e.data.type === "vf-close-form" && typeof e.data.formName === "string") {
+      var targetLower = e.data.formName.toLowerCase();
+      document.querySelectorAll("[data-vf-float]").forEach(function (w) {
+        if ((w.getAttribute("data-vf-float") || "").toLowerCase() === targetLower) w.remove();
+      });
     } else if (e.data.type === "vf-edit-record" && e.data.record) {
       vfLoadRecordIntoForm(e.data.record, e.data.index);
     }
@@ -1320,6 +1364,7 @@ function vfFitResponsive() {
         lines.push(`        vfShowToast(wasEdit ? "Registro actualizado en JsonStorage." : "${escapeJsString(c.actionMessage || 'Registro guardado en JsonStorage.')}", "success");`);
         lines.push('        vfLoadDataGrid("", false);');
         lines.push('        if (window.parent && window.parent !== window) { try { window.parent.postMessage({ type: "vf-record-saved", entity: VF_ENTITY }, "*"); } catch (e) {} }');
+        lines.push('        setTimeout(function () { vfCloseForm(); }, 550);');
         lines.push('      })');
         lines.push('      .catch(function (err) {');
         lines.push('        vfShowToast("Error al guardar: " + err.message, "error");');

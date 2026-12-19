@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import express, {Request, Response, NextFunction} from 'express';
+import express from 'express';
+import type {Request, Response, NextFunction} from 'express';
 import {Client as FtpClient} from 'basic-ftp';
 import path from 'path';
 import {Readable} from 'stream';

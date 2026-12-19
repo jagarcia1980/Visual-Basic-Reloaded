@@ -16,6 +16,8 @@ import {
   List,
   ListOrdered,
   Minus,
+  PaintBucket,
+  Palette,
   Pilcrow,
   Quote,
   Strikethrough,
@@ -39,7 +41,85 @@ interface HtmlBlockEditorModalProps {
   onSave: (html: string) => void;
 }
 
-type InsertPanel = 'none' | 'link' | 'image' | 'table';
+type InsertPanel = 'none' | 'link' | 'image' | 'table' | 'color' | 'bgcolor';
+
+interface ColorSwatch {
+  name: string;
+  hex: string;
+}
+
+const COLOR_PALETTE_GROUPS: Array<{label: string; colors: ColorSwatch[]}> = [
+  {
+    label: 'Básicos',
+    colors: [
+      {name: 'Negro', hex: '#000000'},
+      {name: 'Blanco', hex: '#ffffff'},
+      {name: 'Rojo', hex: '#dc2626'},
+      {name: 'Naranja', hex: '#ea580c'},
+      {name: 'Amarillo', hex: '#eab308'},
+      {name: 'Verde', hex: '#16a34a'},
+      {name: 'Esmeralda', hex: '#059669'},
+      {name: 'Violeta', hex: '#7c3aed'},
+      {name: 'Magenta', hex: '#db2777'},
+    ],
+  },
+  {
+    label: 'Azules',
+    colors: [
+      {name: 'Azul marino', hex: '#0f172a'},
+      {name: 'Azul oscuro', hex: '#1e3a8a'},
+      {name: 'Azul real', hex: '#1d4ed8'},
+      {name: 'Azul vivo', hex: '#2563eb'},
+      {name: 'Azul medio', hex: '#3b82f6'},
+      {name: 'Celeste', hex: '#0ea5e9'},
+      {name: 'Cian', hex: '#06b6d4'},
+      {name: 'Turquesa', hex: '#14b8a6'},
+      {name: 'Azul hielo', hex: '#dbeafe'},
+    ],
+  },
+  {
+    label: 'Grises',
+    colors: [
+      {name: 'Grafito', hex: '#1e293b'},
+      {name: 'Carbón', hex: '#334155'},
+      {name: 'Pizarra', hex: '#475569'},
+      {name: 'Gris oscuro', hex: '#64748b'},
+      {name: 'Gris medio', hex: '#94a3b8'},
+      {name: 'Gris plata', hex: '#cbd5e1'},
+      {name: 'Gris suave', hex: '#e2e8f0'},
+      {name: 'Gris claro', hex: '#f1f5f9'},
+      {name: 'Gris humo', hex: '#f8fafc'},
+    ],
+  },
+  {
+    label: 'Pasteles',
+    colors: [
+      {name: 'Rosa pastel', hex: '#fce7f3'},
+      {name: 'Coral pastel', hex: '#ffe4e6'},
+      {name: 'Melocotón', hex: '#ffedd5'},
+      {name: 'Amarillo pastel', hex: '#fef9c3'},
+      {name: 'Lima pastel', hex: '#ecfccb'},
+      {name: 'Menta pastel', hex: '#d1fae5'},
+      {name: 'Aqua pastel', hex: '#cffafe'},
+      {name: 'Cielo pastel', hex: '#e0f2fe'},
+      {name: 'Lavanda pastel', hex: '#ede9fe'},
+    ],
+  },
+  {
+    label: 'Ocres y tierras',
+    colors: [
+      {name: 'Marrón oscuro', hex: '#451a03'},
+      {name: 'Chocolate', hex: '#78350f'},
+      {name: 'Siena', hex: '#92400e'},
+      {name: 'Ocre tostado', hex: '#b45309'},
+      {name: 'Ocre dorado', hex: '#d97706'},
+      {name: 'Ámbar', hex: '#f59e0b'},
+      {name: 'Mostaza', hex: '#ca8a04'},
+      {name: 'Arena', hex: '#e7d5b8'},
+      {name: 'Crema', hex: '#fef3c7'},
+    ],
+  },
+];
 
 const DEFAULT_LIBRARIES: LibraryConfig = {
   tailwind: true,
@@ -135,6 +215,9 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
   const [tblRows, setTblRows] = useState(3);
   const [tblCols, setTblCols] = useState(3);
   const [tblHeader, setTblHeader] = useState(true);
+
+  // CSS color picker dialog fields
+  const [customColor, setCustomColor] = useState('#1d4ed8');
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -440,6 +523,27 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
 
           <button
             type="button"
+            title="Insertar propiedad CSS color: (color del texto)"
+            onClick={() => setPanel((p) => (p === 'color' ? 'none' : 'color'))}
+            className={panel === 'color' ? tbBtnActive : tbBtn}
+          >
+            <Palette className="w-3.5 h-3.5 text-rose-600" />
+            <span>Color</span>
+          </button>
+          <button
+            type="button"
+            title="Insertar propiedad CSS background-color: (color de fondo)"
+            onClick={() => setPanel((p) => (p === 'bgcolor' ? 'none' : 'bgcolor'))}
+            className={panel === 'bgcolor' ? tbBtnActive : tbBtn}
+          >
+            <PaintBucket className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Fondo</span>
+          </button>
+
+          <span className="w-px h-5 bg-slate-300 mx-1" />
+
+          <button
+            type="button"
             title="Insertar bloque <script> al final para código JavaScript"
             onClick={handleInsertScript}
             className={tbBtn}
@@ -582,6 +686,83 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
             </button>
           </div>
         )}
+
+        {(panel === 'color' || panel === 'bgcolor') && (() => {
+          const cssProp = panel === 'color' ? 'color' : 'background-color';
+          const applyColor = (hex: string) => {
+            const clean = hex.trim();
+            if (!clean) return;
+            insertAtCursor(`${cssProp}: ${clean};`);
+            setPanel('none');
+          };
+          return (
+            <div className="px-4 py-3 bg-blue-50/70 border-b border-blue-200 space-y-2.5 shrink-0 text-xs">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <span className="text-[11px] font-semibold text-slate-800">
+                  {panel === 'color'
+                    ? 'Color de texto — inserta color: #...;'
+                    : 'Color de fondo — inserta background-color: #...;'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-700">
+                    <span>Personalizado:</span>
+                    <input
+                      type="color"
+                      value={/^#[0-9a-fA-F]{6}$/.test(customColor) ? customColor : '#1d4ed8'}
+                      onChange={(e) => setCustomColor(e.target.value)}
+                      className="w-6 h-6 p-0 border border-slate-300 rounded cursor-pointer bg-white"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={customColor}
+                    onChange={(e) => setCustomColor(e.target.value)}
+                    placeholder="#1d4ed8"
+                    className="w-20 px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px] outline-none focus:border-blue-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => applyColor(customColor)}
+                    className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-[11px] font-semibold"
+                  >
+                    Insertar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPanel('none')}
+                    aria-label="Cerrar selector de color"
+                    className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-blue-100"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {COLOR_PALETTE_GROUPS.map((group) => (
+                  <div key={group.label} className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      {group.label}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {group.colors.map((swatch) => (
+                        <button
+                          key={swatch.hex}
+                          type="button"
+                          title={`${swatch.name} (${swatch.hex}) — insertar ${cssProp}: ${swatch.hex};`}
+                          aria-label={`${swatch.name} ${swatch.hex}`}
+                          onClick={() => applyColor(swatch.hex)}
+                          style={{backgroundColor: swatch.hex}}
+                          className="w-6 h-6 rounded border border-slate-300 hover:scale-110 hover:ring-2 hover:ring-blue-500 transition-transform shadow-xs cursor-pointer"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Split Editor + Live Preview */}
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row">

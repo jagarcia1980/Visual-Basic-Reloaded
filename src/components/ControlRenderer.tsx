@@ -568,6 +568,11 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="bg-slate-100 border-b border-slate-300">
+                  {showActionsCol && (
+                    <th className="px-2.5 py-2 text-[11px] font-semibold text-slate-600 text-left whitespace-nowrap">
+                      Acciones
+                    </th>
+                  )}
                   {cols.map((col, i) => (
                     <th
                       key={`${col}-${i}`}
@@ -576,11 +581,6 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
                       {col}
                     </th>
                   ))}
-                  {showActionsCol && (
-                    <th className="px-2.5 py-2 text-[11px] font-semibold text-slate-600 text-right whitespace-nowrap">
-                      Acciones
-                    </th>
-                  )}
                 </tr>
               </thead>
               <tbody>
@@ -592,16 +592,8 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
                         ri % 2 === 1 ? 'bg-slate-50/90' : 'bg-white'
                       }`}
                     >
-                      {cols.map((_, ci) => (
-                        <td
-                          key={ci}
-                          className="px-2.5 py-1.5 text-[12px] text-slate-800 tabular-nums whitespace-nowrap"
-                        >
-                          {row[ci] ?? ''}
-                        </td>
-                      ))}
                       {showActionsCol && (
-                        <td className="px-2.5 py-1.5 text-right whitespace-nowrap space-x-1.5">
+                        <td className="px-2.5 py-1.5 text-left whitespace-nowrap space-x-1.5 align-middle">
                           <span className="inline-block px-1.5 py-0.5 text-[10px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded">
                             Editar
                           </span>
@@ -612,6 +604,43 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
                           )}
                         </td>
                       )}
+                      {cols.map((_, ci) => {
+                        const rawVal = row[ci] ?? '';
+                        const strVal = String(rawVal).trim();
+                        const lowerVal = strVal.toLowerCase();
+                        const isBoolLike =
+                          lowerVal === 'true' || lowerVal === 'false' || lowerVal === 'sí' || lowerVal === 'si' || lowerVal === 'no';
+                        const isImg =
+                          Boolean(strVal) &&
+                          !/^\s*(javascript|vbscript|data):/i.test(strVal) &&
+                          /\.(jpe?g|png|webp|gif|svg|bmp|avif)(?:[?#].*)?$/i.test(strVal);
+                        return (
+                          <td
+                            key={ci}
+                            className={`px-2.5 py-1.5 text-[12px] text-slate-800 tabular-nums whitespace-nowrap align-middle ${
+                              isBoolLike ? 'text-center' : ''
+                            }`}
+                          >
+                            {isBoolLike ? (
+                              <input
+                                type="checkbox"
+                                readOnly
+                                checked={lowerVal === 'true' || lowerVal === 'sí' || lowerVal === 'si'}
+                                className="w-4 h-4 accent-blue-700 pointer-events-none align-middle"
+                              />
+                            ) : isImg ? (
+                              <img
+                                src={strVal}
+                                alt=""
+                                style={{height: '150px', width: 'auto', maxWidth: 'none'}}
+                                className="object-contain rounded block"
+                              />
+                            ) : (
+                              rawVal
+                            )}
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))
                 ) : control.dataEntity ? (

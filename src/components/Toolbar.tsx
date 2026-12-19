@@ -7,6 +7,7 @@ import {
   AlignStartVertical,
   Copy,
   FileCode2,
+  FilePlus2,
   FolderOpen,
   LayoutTemplate,
   Redo2,
@@ -18,11 +19,14 @@ import {
 import {IdeViewMode} from '../types/ui';
 
 interface ToolbarProps {
+  projectName: string;
+  onChangeProjectName: (name: string) => void;
   viewMode: IdeViewMode;
   onChangeView: (mode: IdeViewMode) => void;
   canUndo: boolean;
   canRedo: boolean;
   selectedCount: number;
+  onNewProject: () => void;
   onNewFromTemplate: () => void;
   onOpenUi: () => void;
   onSaveUi: () => void;
@@ -43,11 +47,14 @@ const VIEW_TABS: Array<{id: IdeViewMode; label: string}> = [
 ];
 
 export const Toolbar: React.FC<ToolbarProps> = ({
+  projectName,
+  onChangeProjectName,
   viewMode,
   onChangeView,
   canUndo,
   canRedo,
   selectedCount,
+  onNewProject,
   onNewFromTemplate,
   onOpenUi,
   onSaveUi,
@@ -67,10 +74,24 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   return (
     <div className="shrink-0">
       {/* Clean 3-zone top bar */}
-      <header className="h-12 px-4 bg-white border-b border-slate-200 flex items-center justify-between gap-8">
-        <span className="text-[17px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-          VisualBasic Reloaded
-        </span>
+      <header className="h-12 px-4 bg-white border-b border-slate-200 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          <span className="text-[17px] font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+            VisualBasic Reloaded
+          </span>
+          <span className="text-slate-300 text-lg font-light select-none" aria-hidden="true">
+            /
+          </span>
+          <input
+            type="text"
+            value={projectName}
+            onChange={(e) => onChangeProjectName(e.target.value)}
+            placeholder="miapp0000"
+            aria-label="Nombre del proyecto"
+            title="Haz clic para editar el nombre del proyecto"
+            className="w-32 sm:w-36 px-2 py-0.5 rounded border border-transparent hover:border-slate-300 focus:border-blue-600 bg-slate-100/80 focus:bg-white font-mono text-xs font-medium text-slate-700 focus:text-slate-900 outline-none transition-colors truncate"
+          />
+        </div>
 
         <nav className="flex items-center gap-6" aria-label="Vistas del diseñador">
           {VIEW_TABS.map((tab) => {
@@ -119,6 +140,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <button type="button" onClick={onNewFromTemplate} className={toolBtn}>
           <LayoutTemplate className="w-3.5 h-3.5 text-slate-600" />
           <span>Plantillas</span>
+        </button>
+        <button
+          type="button"
+          onClick={onNewProject}
+          title="Iniciar un proyecto nuevo"
+          className={toolBtn}
+        >
+          <FilePlus2 className="w-3.5 h-3.5 text-slate-600" />
+          <span>Nuevo</span>
         </button>
         <button type="button" onClick={onOpenUi} className={toolBtn}>
           <FolderOpen className="w-3.5 h-3.5 text-slate-600" />

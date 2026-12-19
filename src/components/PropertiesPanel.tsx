@@ -1808,7 +1808,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             className="text-[11px] font-semibold tracking-wider uppercase text-slate-600 whitespace-nowrap"
             style={{writingMode: 'vertical-rl'}}
           >
-            Propiedades
+            Propiedades y Formularios
           </span>
           <div className="mt-auto text-[10px] font-mono tabular-nums text-slate-400">
             {forms.length}

@@ -188,6 +188,9 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
         onSaveStorageUri(data.entity, data.uri);
       } else if (data.type === 'vf-record-saved') {
         setReloadKey((k) => k + 1);
+      } else if (data.type === 'vf-close-form' && typeof data.formName === 'string') {
+        const lower = data.formName.toLowerCase();
+        setFloats((prev) => prev.filter((w) => w.entry.form.name.toLowerCase() !== lower));
       }
     };
     window.addEventListener('message', handleMsg);

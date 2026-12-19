@@ -163,6 +163,15 @@ export default function App() {
     setTemplatesOpen(true);
   }, []);
 
+  const handleNewProject = useCallback(() => {
+    const freshDoc = TEMPLATES[0].create();
+    commitDoc(() => freshDoc);
+    setSelectedIds([]);
+    setActiveTool('select');
+    setViewMode('design');
+    pushToast('success', `Nuevo proyecto «${freshDoc.projectName}» creado.`);
+  }, [commitDoc, pushToast]);
+
   const handleCreateBlankWindow = useCallback(() => {
     commitDoc((prev) => {
       const name = generateFormName(prev.forms.map((f) => f.form.name));
@@ -797,11 +806,16 @@ export default function App() {
       />
 
       <Toolbar
+        projectName={doc.projectName}
+        onChangeProjectName={(projectName) =>
+          setDoc((prev) => ({...prev, projectName}))
+        }
         viewMode={viewMode}
         onChangeView={setViewMode}
         canUndo={history.length > 0}
         canRedo={future.length > 0}
         selectedCount={selectedIds.length}
+        onNewProject={handleNewProject}
         onNewFromTemplate={() => {
           setTemplatesMode('replace-project');
           setTemplatesOpen(true);
