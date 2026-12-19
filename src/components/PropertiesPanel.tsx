@@ -2213,7 +2213,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         {iconPickerOpen && selectedControl && (
           <div className="p-2 bg-slate-50 border-b border-slate-200">
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[11px] font-semibold text-slate-700">Iconos Font Awesome</span>
+              <span className="text-[11px] font-semibold text-slate-700">
+                Iconos Font Awesome ({POPULAR_FA_ICONS.length})
+              </span>
               <button
                 type="button"
                 onClick={() => setIconPickerOpen(false)}
@@ -2222,7 +2224,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 Cerrar
               </button>
             </div>
-            <div className="grid grid-cols-6 gap-1">
+            <div className="grid grid-cols-6 gap-1 max-h-56 overflow-y-auto ide-scroll pr-1">
               {POPULAR_FA_ICONS.map((cls) => (
                 <button
                   key={cls}

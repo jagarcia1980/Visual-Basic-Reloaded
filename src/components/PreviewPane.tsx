@@ -384,6 +384,8 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
         {/* Draggable, resizable floating child windows opened from a fullScreen form */}
         {floats.map((w) => {
           const childHtml = generateHtml5(doc, w.entry.id, true);
+          const isMobilePreview = device === 'mobile';
+          const isFull = isMobilePreview || w.maximized;
           return (
             <div
               key={w.id}
@@ -396,68 +398,79 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
               }
               style={{
                 position: 'fixed',
-                left: w.maximized ? 16 : undefined,
-                top: w.maximized ? 104 : undefined,
-                transform: w.maximized ? 'none' : `translate(${w.left}px, ${w.top}px)`,
-                width: w.maximized ? 'calc(100vw - 32px)' : `${w.width}px`,
-                height: w.minimized
-                  ? '38px'
-                  : w.maximized
-                    ? 'calc(100vh - 120px)'
-                    : `${w.height}px`,
+                left: isMobilePreview ? 0 : w.maximized ? 16 : 0,
+                top: isMobilePreview ? 0 : w.maximized ? 104 : 0,
+                transform: isFull ? 'none' : `translate(${w.left}px, ${w.top}px)`,
+                width: isMobilePreview ? '100vw' : w.maximized ? 'calc(100vw - 32px)' : `${w.width}px`,
+                height: isMobilePreview
+                  ? '100vh'
+                  : w.minimized
+                    ? '38px'
+                    : w.maximized
+                      ? 'calc(100vh - 120px)'
+                      : `${w.height}px`,
                 zIndex: 1000 + w.zIndex,
-                ...(w.maximized ? {} : {left: 0, top: 0}),
               }}
-              className="flex flex-col bg-white border border-slate-500 rounded-lg shadow-2xl overflow-hidden"
+              className={`flex flex-col bg-white overflow-hidden ${
+                isMobilePreview
+                  ? 'border-0 rounded-none shadow-none'
+                  : 'border border-slate-500 rounded-lg shadow-2xl'
+              }`}
             >
               <div
                 onMouseDown={(e) => {
-                  if (!w.maximized) startFloatDrag(e, w, 'drag');
+                  if (!isFull) startFloatDrag(e, w, 'drag');
                 }}
                 style={{
                   backgroundColor: w.entry.form.titleBarColor,
                   color: w.entry.form.titleTextColor,
                 }}
-                className="h-[38px] px-3 flex items-center justify-between cursor-move select-none shrink-0"
+                className={`h-[38px] px-3 flex items-center justify-between select-none shrink-0 ${
+                  isFull ? 'cursor-default' : 'cursor-move'
+                }`}
               >
                 <span className="text-xs font-semibold truncate">{w.entry.form.caption}</span>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFloats((prev) =>
-                        prev.map((item) =>
-                          item.id === w.id ? {...item, minimized: !item.minimized} : item,
-                        ),
-                      );
-                    }}
-                    title="Minimizar / Restaurar"
-                    className="w-5 h-5 rounded bg-white/15 hover:bg-white/25 flex items-center justify-center"
-                  >
-                    <Minus className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFloats((prev) =>
-                        prev.map((item) =>
-                          item.id === w.id
-                            ? {...item, minimized: false, maximized: !item.maximized}
-                            : item,
-                        ),
-                      );
-                    }}
-                    title="Maximizar / Restaurar"
-                    className="w-5 h-5 rounded bg-white/15 hover:bg-white/25 flex items-center justify-center"
-                  >
-                    {w.maximized ? (
-                      <Minimize2 className="w-3 h-3" />
-                    ) : (
-                      <Maximize2 className="w-3 h-3" />
-                    )}
-                  </button>
+                  {!isMobilePreview && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFloats((prev) =>
+                            prev.map((item) =>
+                              item.id === w.id ? {...item, minimized: !item.minimized} : item,
+                            ),
+                          );
+                        }}
+                        title="Minimizar / Restaurar"
+                        className="w-5 h-5 rounded bg-white/15 hover:bg-white/25 flex items-center justify-center"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFloats((prev) =>
+                            prev.map((item) =>
+                              item.id === w.id
+                                ? {...item, minimized: false, maximized: !item.maximized}
+                                : item,
+                            ),
+                          );
+                        }}
+                        title="Maximizar / Restaurar"
+                        className="w-5 h-5 rounded bg-white/15 hover:bg-white/25 flex items-center justify-center"
+                      >
+                        {w.maximized ? (
+                          <Minimize2 className="w-3 h-3" />
+                        ) : (
+                          <Maximize2 className="w-3 h-3" />
+                        )}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => {

@@ -1001,22 +1001,25 @@ function vfOpenFloatingWindow(meta, editPayload) {
   }
   var vw = window.innerWidth;
   var vh = window.innerHeight;
-  var w = Math.min(meta.width + 2, vw - 24);
-  var h = Math.min(meta.height + 42, vh - 32);
-  var left = Math.max(12, Math.round((vw - w) / 2));
-  var top = Math.max(16, Math.round((vh - h) / 2));
+  var isMobile = vw <= 640;
+  var w = isMobile ? vw : Math.min(meta.width + 2, vw - 24);
+  var h = isMobile ? vh : Math.min(meta.height + 42, vh - 32);
+  var left = isMobile ? 0 : Math.max(12, Math.round((vw - w) / 2));
+  var top = isMobile ? 0 : Math.max(16, Math.round((vh - h) / 2));
 
   var win = document.createElement("div");
   win.setAttribute("data-vf-float", meta.name);
-  win.style.cssText = "position:fixed;left:" + left + "px;top:" + top + "px;width:" + w + "px;height:" + h + "px;z-index:" + (++vfFloatZ) + ";display:flex;flex-direction:column;background:#ffffff;border:1px solid #64748b;border-radius:8px;box-shadow:0 24px 56px rgba(15,23,42,0.34);overflow:hidden;min-width:260px;min-height:140px;";
+  win.style.cssText = isMobile
+    ? "position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:" + (++vfFloatZ) + ";display:flex;flex-direction:column;background:#ffffff;border:0;border-radius:0;box-shadow:none;overflow:hidden;"
+    : "position:fixed;left:" + left + "px;top:" + top + "px;width:" + w + "px;height:" + h + "px;z-index:" + (++vfFloatZ) + ";display:flex;flex-direction:column;background:#ffffff;border:1px solid #64748b;border-radius:8px;box-shadow:0 24px 56px rgba(15,23,42,0.34);overflow:hidden;min-width:260px;min-height:140px;";
 
   var bar = document.createElement("div");
-  bar.style.cssText = "height:38px;padding:0 10px 0 12px;background:" + meta.titleBarColor + ";color:" + meta.titleTextColor + ";display:flex;align-items:center;justify-content:space-between;cursor:move;user-select:none;flex-shrink:0;";
+  bar.style.cssText = "height:38px;padding:0 10px 0 12px;background:" + meta.titleBarColor + ";color:" + meta.titleTextColor + ";display:flex;align-items:center;justify-content:space-between;cursor:" + (isMobile ? "default" : "move") + ";user-select:none;flex-shrink:0;";
   bar.innerHTML = "<span style='font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'>" + vfEscape(meta.caption) + "</span>" +
     "<div style='display:flex;align-items:center;gap:4px;flex-shrink:0;'>" +
-    "<button type='button' data-act='min' title='Minimizar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:12px;'>−</button>" +
-    "<button type='button' data-act='max' title='Maximizar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:11px;'>□</button>" +
-    "<button type='button' data-act='close' title='Cerrar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(239,68,68,0.85);color:#fff;cursor:pointer;font-size:12px;'>×</button>" +
+    (isMobile ? "" : "<button type='button' data-act='min' title='Minimizar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:12px;'>−</button>") +
+    (isMobile ? "" : "<button type='button' data-act='max' title='Maximizar' style='width:22px;height:22px;border:0;border-radius:4px;background:rgba(255,255,255,0.18);color:" + meta.titleTextColor + ";cursor:pointer;font-size:11px;'>□</button>") +
+    "<button type='button' data-act='close' title='Cerrar' style='width:24px;height:24px;border:0;border-radius:4px;background:rgba(239,68,68,0.85);color:#fff;cursor:pointer;font-size:14px;line-height:1;'>×</button>" +
     "</div>";
 
   var body = document.createElement("div");
@@ -1049,14 +1052,18 @@ function vfOpenFloatingWindow(meta, editPayload) {
 
   var prevRect = null;
   var minimized = false;
-  bar.querySelector("[data-act='close']").addEventListener("click", function () { win.remove(); });
-  bar.querySelector("[data-act='min']").addEventListener("click", function () {
+  var minBtn = bar.querySelector("[data-act='min']");
+  var maxBtn = bar.querySelector("[data-act='max']");
+  var closeBtn = bar.querySelector("[data-act='close']");
+  if (isMobile) resizer.style.display = "none";
+  if (closeBtn) closeBtn.addEventListener("click", function () { win.remove(); });
+  if (minBtn) minBtn.addEventListener("click", function () {
     minimized = !minimized;
     body.style.display = minimized ? "none" : "block";
     win.style.height = minimized ? "38px" : (prevRect ? prevRect.h : h) + "px";
     resizer.style.display = minimized ? "none" : "block";
   });
-  bar.querySelector("[data-act='max']").addEventListener("click", function () {
+  if (maxBtn) maxBtn.addEventListener("click", function () {
     if (minimized) { minimized = false; body.style.display = "block"; resizer.style.display = "block"; }
     if (prevRect) {
       win.style.left = prevRect.l + "px"; win.style.top = prevRect.t + "px";
@@ -1072,16 +1079,18 @@ function vfOpenFloatingWindow(meta, editPayload) {
   win.addEventListener("mousedown", function () { win.style.zIndex = String(++vfFloatZ); });
 
   var mode = null, sx = 0, sy = 0, sl = 0, st = 0, sw = 0, sh = 0;
-  bar.addEventListener("mousedown", function (e) {
-    if (e.target.closest("button")) return;
-    mode = "drag"; sx = e.clientX; sy = e.clientY; sl = win.offsetLeft; st = win.offsetTop;
-    shield.style.display = "block";
-  });
-  resizer.addEventListener("mousedown", function (e) {
-    e.stopPropagation();
-    mode = "resize"; sx = e.clientX; sy = e.clientY; sw = win.offsetWidth; sh = win.offsetHeight;
-    shield.style.display = "block";
-  });
+  if (!isMobile) {
+    bar.addEventListener("mousedown", function (e) {
+      if (e.target.closest("button")) return;
+      mode = "drag"; sx = e.clientX; sy = e.clientY; sl = win.offsetLeft; st = win.offsetTop;
+      shield.style.display = "block";
+    });
+    resizer.addEventListener("mousedown", function (e) {
+      e.stopPropagation();
+      mode = "resize"; sx = e.clientX; sy = e.clientY; sw = win.offsetWidth; sh = win.offsetHeight;
+      shield.style.display = "block";
+    });
+  }
   window.addEventListener("mousemove", function (e) {
     if (!mode) return;
     if (mode === "drag") {
@@ -1133,6 +1142,7 @@ function vfCloseForm() {
 function vfFitResponsive() {
   if (VF_EXPORT_MODE === "bootstrap-flow") return;
   var vw = window.innerWidth || document.documentElement.clientWidth || VF_BASE_W;
+  var isMobile = vw <= 640;
   if (VF_FULLSCREEN && !VF_EMBEDDED) {
     var inner = document.getElementById("vf-canvas-scale");
     var holder = document.getElementById("vf-canvas-holder");
@@ -1146,10 +1156,28 @@ function vfFitResponsive() {
     holder.style.overflow = ratio < 1 ? "hidden" : "visible";
     return;
   }
+  var wrap = document.getElementById("vf-scale-wrap");
+  var frame = document.getElementById("vf-window");
+  var surface = document.getElementById("vf-form-surface");
+  if (!wrap || !frame) return;
+  if (isMobile) {
+    // On mobile phones, display window-mode forms full-screen with crisp edge-to-edge scaling
+    frame.style.transform = "none";
+    wrap.style.height = "auto";
+    if (surface) {
+      var mRatio = Math.min(1, Math.max(240, vw) / VF_BASE_W);
+      surface.style.transform = mRatio < 1 ? "scale(" + mRatio.toFixed(4) + ")" : "none";
+      surface.style.transformOrigin = "top left";
+      surface.style.marginBottom = mRatio < 1 ? -Math.ceil(VF_BASE_H * (1 - mRatio)) + "px" : "0";
+    }
+    return;
+  }
+  if (surface) {
+    surface.style.transform = "none";
+    surface.style.transformOrigin = "";
+    surface.style.marginBottom = "0";
+  }
   if (VF_EXPORT_MODE === "responsive-scaled" || VF_EMBEDDED) {
-    var wrap = document.getElementById("vf-scale-wrap");
-    var frame = document.getElementById("vf-window");
-    if (!wrap || !frame) return;
     var pad = VF_EMBEDDED ? 0 : 24;
     var maxW = Math.max(220, vw - pad);
     var ratioW = Math.min(1, maxW / VF_BASE_W);
@@ -1213,9 +1241,9 @@ function vfFitResponsive() {
     }
     if (win && bar) {
       var dragging = false, sx = 0, sy = 0, tx = 0, ty = 0;
-      bar.style.cursor = "move";
+      bar.style.cursor = window.innerWidth <= 640 ? "default" : "move";
       bar.addEventListener("mousedown", function (e) {
-        if (e.target.closest("button")) return;
+        if (window.innerWidth <= 640 || e.target.closest("button")) return;
         dragging = true;
         sx = e.clientX - tx;
         sy = e.clientY - ty;
@@ -1546,6 +1574,35 @@ ${headLinks.join('\n')}
     .vf-html-block table { max-width: 100%; border-collapse: collapse; }
     .vf-html-block > :first-child { margin-top: 0; }
     .vf-html-block > :last-child { margin-bottom: 0; }
+    @media (max-width: 640px) {
+      html, body { background: ${form.backColor} !important; }
+      .vf-viewport {
+        padding: 0 !important;
+        align-items: stretch !important;
+        justify-content: flex-start !important;
+        flex-direction: column !important;
+      }
+      #vf-scale-wrap {
+        display: block !important;
+        width: 100% !important;
+        min-height: 100vh !important;
+        height: auto !important;
+        flex: 1 !important;
+      }
+      .vf-window {
+        width: 100% !important;
+        max-width: 100% !important;
+        min-height: 100vh !important;
+        display: flex !important;
+        flex-direction: column !important;
+        border: none !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        transform: none !important;
+      }
+      #vf-btn-min { display: none !important; }
+      #vf-form-surface { flex: 1 0 auto !important; }
+    }
     #vf-toast {
       position: fixed;
       right: 20px;
