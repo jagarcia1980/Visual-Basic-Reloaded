@@ -309,9 +309,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     const col = storage.collections[entityName];
     let localUri = '';
     let localBinId = '';
+    let localJsCom: {id?: string; url?: string; key?: string} | null = null;
     try {
       localUri = localStorage.getItem(`vf_js_uri_${entityName}`) || '';
       localBinId = localStorage.getItem(`vf_jb_id_${entityName}`) || '';
+      const rawJsc = localStorage.getItem(`vf_jsc_ref_${entityName}`);
+      if (rawJsc) localJsCom = JSON.parse(rawJsc) as {id?: string; url?: string; key?: string};
     } catch {
       // ignore
     }
@@ -319,6 +322,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       uri: col?.uri || localUri || '',
       fallbackBinId: col?.fallbackBinId || localBinId || undefined,
       fallbackUri: col?.fallbackUri || undefined,
+      jsComId: col?.jsComId || localJsCom?.id || undefined,
+      jsComUrl: col?.jsComUrl || localJsCom?.url || undefined,
+      jsComKey: col?.jsComKey || localJsCom?.key || undefined,
       ftpFile: col?.ftpFile || undefined,
       ftpUrl: col?.ftpUrl || undefined,
     };
@@ -328,6 +334,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       !refToUse.uri &&
       !refToUse.fallbackBinId &&
       !refToUse.fallbackUri &&
+      !refToUse.jsComId &&
+      !refToUse.jsComUrl &&
       !refToUse.ftpFile &&
       !ftpConfigured &&
       !ftpOverride?.host?.trim()
@@ -349,11 +357,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           ? res.fallbackUsed
             ? 'FTP respaldo'
             : 'FTP'
-          : res.fallbackUsed
-            ? 'JSONBin.io respaldo'
-            : res.provider === 'jsonbin'
-              ? 'JSONBin.io'
-              : 'JsonStorage';
+          : res.provider === 'jsonstorage_com'
+            ? res.fallbackUsed
+              ? 'JsonStorage.com respaldo'
+              : 'JsonStorage.com'
+            : res.provider === 'jsonstorage'
+              ? res.fallbackUsed
+                ? 'JsonStorage.net respaldo'
+                : 'JsonStorage.net'
+              : res.fallbackUsed
+                ? 'JSONBin.io respaldo'
+                : 'JSONBin.io';
       setTestResult(`OK (${originLabel}): ${res.records.length} registro(s) en «${entityName}».`);
     } else {
       setTestResult(res.error);
@@ -989,9 +1003,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         const savedRef = storage.collections[targetEntity];
         let localUri = '';
         let localBinId = '';
+        let localJsCom: {id?: string; url?: string; key?: string} | null = null;
         try {
           localUri = localStorage.getItem(`vf_js_uri_${targetEntity}`) || '';
           localBinId = localStorage.getItem(`vf_jb_id_${targetEntity}`) || '';
+          const rawJsc = localStorage.getItem(`vf_jsc_ref_${targetEntity}`);
+          if (rawJsc) localJsCom = JSON.parse(rawJsc) as {id?: string; url?: string; key?: string};
         } catch {
           // ignore
         }
@@ -999,6 +1016,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           ...(savedRef || {uri: ''}),
           uri: savedRef?.uri || localUri || '',
           fallbackBinId: savedRef?.fallbackBinId || localBinId || undefined,
+          jsComId: savedRef?.jsComId || localJsCom?.id || undefined,
+          jsComUrl: savedRef?.jsComUrl || localJsCom?.url || undefined,
+          jsComKey: savedRef?.jsComKey || localJsCom?.key || undefined,
         };
         const mode = storage.mode || 'auto';
         if (
@@ -1006,6 +1026,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           !refToUse.uri &&
           !refToUse.fallbackBinId &&
           !refToUse.fallbackUri &&
+          !refToUse.jsComId &&
+          !refToUse.jsComUrl &&
           !refToUse.ftpFile
         ) {
           setDetectColsMsg(`Sin datos guardados aún para «${targetEntity}».`);
@@ -1040,11 +1062,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             ? res.fallbackUsed
               ? ' (FTP respaldo)'
               : ' (FTP)'
-            : res.fallbackUsed
-              ? ' (JSONBin.io respaldo)'
-              : res.provider === 'jsonbin'
-                ? ' (JSONBin.io)'
-                : '';
+            : res.provider === 'jsonstorage_com'
+              ? res.fallbackUsed
+                ? ' (JsonStorage.com respaldo)'
+                : ' (JsonStorage.com)'
+              : res.provider === 'jsonstorage'
+                ? res.fallbackUsed
+                  ? ' (JsonStorage.net respaldo)'
+                  : ' (JsonStorage.net)'
+                : res.fallbackUsed
+                  ? ' (JSONBin.io respaldo)'
+                  : ' (JSONBin.io)';
         setDetectColsMsg(`OK: ${keys.length} columna(s) desde «${targetEntity}»${srcTag}.`);
       };
 
@@ -2186,7 +2214,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <div className="flex-1 overflow-y-auto ide-scroll p-2.5 space-y-2.5 text-[11px]">
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
               <Database className="w-3.5 h-3.5 text-blue-700" />
-              <span>JsonStorage → JSONBin → FTP</span>
+              <span>JSONBin → JS.net → JS.com → FTP</span>
             </div>
 
             <div>
@@ -2201,28 +2229,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 }
                 className="w-full px-1.5 py-1 text-[11px] bg-slate-50 border border-slate-200 rounded focus:bg-white focus:border-blue-600 outline-none cursor-pointer"
               >
-                <option value="auto">Auto (JsonStorage → JSONBin.io → FTP)</option>
+                <option value="auto">Auto (JSONBin.io → JsonStorage.net → JsonStorage.com → FTP)</option>
                 <option value="jsonbin">Solo JSONBin.io</option>
+                <option value="jsonstorage">Solo JsonStorage.net</option>
+                <option value="jsonstorage_com">Solo JsonStorage.com</option>
                 <option value="ftp">Solo FTP (.json en raíz)</option>
-                <option value="jsonstorage">Solo JsonStorage</option>
               </select>
-            </div>
-
-            <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
-                JsonStorage — Key ID (x-api-key)
-              </label>
-              <input
-                type="text"
-                value={storage.apiKey}
-                onChange={(e) => onUpdateStorage({apiKey: e.target.value.trim()})}
-                className="w-full px-1.5 py-1 font-mono text-[10px] bg-slate-50 border border-slate-200 rounded focus:bg-white focus:border-blue-600 outline-none"
-              />
             </div>
 
             <div className="p-2 bg-amber-50/60 border border-amber-200/80 rounded space-y-1.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="font-semibold text-slate-800">2º · Respaldo JSONBin.io</span>
+                <span className="font-semibold text-slate-800">1º · JSONBin.io (Principal)</span>
                 {jsonbinConfigured !== null && (
                   <span
                     className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
@@ -2243,7 +2260,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] text-slate-600 mb-0.5">
-                  X-Master-Key (opcional, exportación HTML5)
+                  X-Master-Key / Access Key (exportación HTML5)
                 </label>
                 <input
                   type="password"
@@ -2260,14 +2277,39 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 />
               </div>
               <p className="text-[9.5px] text-slate-500 leading-snug">
-                Si un ISP bloquea JsonStorage, la app cambia automáticamente a JSONBin.io. Los
-                archivos HTML5 exportados/FTP necesitan la clave aquí para conectar directamente.
+                Servicio principal en modo automático. Los archivos HTML5 exportados/FTP necesitan
+                la clave aquí para conectar directamente.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-slate-500 mb-0.5">
+                2º · JsonStorage.net (respaldo) — Key ID (x-api-key)
+              </label>
+              <input
+                type="text"
+                value={storage.apiKey}
+                onChange={(e) => onUpdateStorage({apiKey: e.target.value.trim()})}
+                className="w-full px-1.5 py-1 font-mono text-[10px] bg-slate-50 border border-slate-200 rounded focus:bg-white focus:border-blue-600 outline-none"
+              />
+            </div>
+
+            <div className="p-2 bg-emerald-50/60 border border-emerald-200/80 rounded space-y-1">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-semibold text-slate-800">3º · JsonStorage.com</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded font-medium bg-emerald-100 text-emerald-800">
+                  Sin API key
+                </span>
+              </div>
+              <p className="text-[9.5px] text-slate-500 leading-snug">
+                Servicio independiente gratuito (máx. 100 KB, caduca a los 30 días sin escritura).
+                No requiere registro ni clave; guarda la URL y clave de edición por entidad.
               </p>
             </div>
 
             <div className="p-2 bg-sky-50/70 border border-sky-200/80 rounded space-y-1">
               <div className="flex items-center justify-between gap-1">
-                <span className="font-semibold text-slate-800">3º · Respaldo FTP (.json)</span>
+                <span className="font-semibold text-slate-800">4º · Respaldo FTP (.json)</span>
                 {(ftpOverride?.host?.trim() || ftpConfigured !== null) && (
                   <span
                     className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
@@ -2287,7 +2329,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 )}
               </div>
               <p className="text-[9.5px] text-slate-500 leading-snug">
-                Solo si fallan JsonStorage y JSONBin.io, guarda y lee{' '}
+                Solo si fallan JSONBin.io, JsonStorage.net y JsonStorage.com, guarda y lee{' '}
                 <strong className="font-mono text-slate-700">{entityName}.json</strong> en la raíz
                 del servidor FTP usando el proxy interno.
               </p>
@@ -2309,18 +2351,26 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </button>
               </div>
               {testResult && <div className="text-[10px] text-blue-800">{testResult}</div>}
-              {storage.collections[entityName]?.uri && (
-                <div className="text-[10px] font-mono text-slate-500 break-all">
-                  <span className="font-sans font-semibold text-slate-600">JS: </span>
-                  {storage.collections[entityName].uri}
-                </div>
-              )}
               {(storage.collections[entityName]?.fallbackUri ||
                 storage.collections[entityName]?.fallbackBinId) && (
                 <div className="text-[10px] font-mono text-amber-800 break-all">
                   <span className="font-sans font-semibold text-amber-900">JB: </span>
                   {storage.collections[entityName].fallbackUri ||
                     storage.collections[entityName].fallbackBinId}
+                </div>
+              )}
+              {storage.collections[entityName]?.uri && (
+                <div className="text-[10px] font-mono text-slate-500 break-all">
+                  <span className="font-sans font-semibold text-slate-600">JS.net: </span>
+                  {storage.collections[entityName].uri}
+                </div>
+              )}
+              {(storage.collections[entityName]?.jsComUrl ||
+                storage.collections[entityName]?.jsComId) && (
+                <div className="text-[10px] font-mono text-emerald-800 break-all">
+                  <span className="font-sans font-semibold text-emerald-900">JS.com: </span>
+                  {storage.collections[entityName].jsComUrl ||
+                    storage.collections[entityName].jsComId}
                 </div>
               )}
               {storage.collections[entityName]?.ftpFile && (

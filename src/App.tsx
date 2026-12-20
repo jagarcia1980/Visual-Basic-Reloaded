@@ -461,6 +461,41 @@ export default function App() {
     [],
   );
 
+  const handleSaveStorageJsCom = useCallback(
+    (entity: string, jsComId: string, jsComUrl: string, jsComKey: string) => {
+      setDoc((prev) => {
+        const existing = prev.storage.collections[entity];
+        if (
+          existing?.jsComId === jsComId &&
+          existing?.jsComUrl === jsComUrl &&
+          existing?.jsComKey === jsComKey &&
+          existing?.lastProvider === 'jsonstorage_com'
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          storage: {
+            ...prev.storage,
+            collections: {
+              ...prev.storage.collections,
+              [entity]: {
+                ...existing,
+                uri: existing?.uri || '',
+                jsComId,
+                jsComUrl,
+                jsComKey,
+                lastProvider: 'jsonstorage_com',
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          },
+        };
+      });
+    },
+    [],
+  );
+
   const handleSaveStorageFtp = useCallback(
     (entity: string, ftpFile: string, ftpUrl: string) => {
       setDoc((prev) => {
@@ -985,6 +1020,7 @@ export default function App() {
             onSelectForm={handleSelectForm}
             onSaveStorageUri={handleSaveStorageUri}
             onSaveStorageFallback={handleSaveStorageFallback}
+            onSaveStorageJsCom={handleSaveStorageJsCom}
             onSaveStorageFtp={handleSaveStorageFtp}
           />
         )}

@@ -5,6 +5,7 @@ import {
   INPUT_CONTROL_TYPES,
   JSONBIN_BASE_URL,
   JSONSTORAGE_BASE_URL,
+  JSONSTORAGE_COM_BASE_URL,
   getFormHtmlFilename,
   inferEntityName,
   inferFieldName,
@@ -232,6 +233,7 @@ export function parseUiDocument(
         mode:
           stor.mode === 'jsonbin' ||
           stor.mode === 'jsonstorage' ||
+          stor.mode === 'jsonstorage_com' ||
           stor.mode === 'ftp' ||
           stor.mode === 'auto'
             ? stor.mode
@@ -669,6 +671,7 @@ function buildRuntimeScript(
   const fallbackApiKey = (doc.storage.fallbackApiKey || '').trim();
   const seedUris: Record<string, string> = {};
   const seedFallbackIds: Record<string, string> = {};
+  const seedJsCom: Record<string, {id: string; url: string; key?: string}> = {};
   const seedFtpUrls: Record<string, string> = {};
   Object.entries(doc.storage.collections || {}).forEach(([k, ref]) => {
     if (ref?.uri) seedUris[k] = ref.uri;
@@ -677,6 +680,17 @@ function buildRuntimeScript(
       (ref?.fallbackUri?.match(/api\.jsonbin\.io\/v3\/b\/([a-fA-F0-9]{24})/i)?.[1] ?? '');
     if (rawBin && /^[a-fA-F0-9]{24}$/.test(rawBin)) {
       seedFallbackIds[k] = rawBin;
+    }
+    const rawJscId =
+      ref?.jsComId ||
+      (ref?.jsComUrl?.match(/^https:\/\/jsonstorage\.com\/([A-Za-z0-9_-]{6,64})(?:[/?#]|$)/i)?.[1] ??
+        '');
+    if (rawJscId && /^[A-Za-z0-9_-]{6,64}$/.test(rawJscId)) {
+      seedJsCom[k] = {
+        id: rawJscId,
+        url: `${JSONSTORAGE_COM_BASE_URL}/${rawJscId}`,
+        ...(ref?.jsComKey ? {key: ref.jsComKey} : {}),
+      };
     }
     if (ref?.ftpUrl) {
       seedFtpUrls[k] = ref.ftpUrl;
@@ -724,9 +738,11 @@ function buildRuntimeScript(
   lines.push(`var VF_API_KEY = "${escapeJsString(apiKey)}";`);
   lines.push(`var VF_BASE_URL = "${JSONSTORAGE_BASE_URL}";`);
   lines.push(`var VF_JSONBIN_URL = "${JSONBIN_BASE_URL}";`);
+  lines.push(`var VF_JSCOM_URL = "${JSONSTORAGE_COM_BASE_URL}";`);
   lines.push(`var VF_FALLBACK_KEY = "${escapeJsString(fallbackApiKey)}";`);
   lines.push(`var VF_SEED_URIS = ${JSON.stringify(seedUris)};`);
   lines.push(`var VF_SEED_FALLBACK_IDS = ${JSON.stringify(seedFallbackIds)};`);
+  lines.push(`var VF_SEED_JSCOM = ${JSON.stringify(seedJsCom)};`);
   lines.push(`var VF_SEED_FTP_URLS = ${JSON.stringify(seedFtpUrls)};`);
   lines.push(`var VF_FORMS_META = ${JSON.stringify(formsMeta)};`);
   lines.push(`var VF_PREVIEW = ${previewMode ? 'true' : 'false'};`);
@@ -1045,46 +1061,160 @@ function vfPutFtpJson(entity, records) {
   return Promise.reject(new Error("La escritura de respaldo .json en FTP solo está disponible desde el proxy del editor."));
 }
 
+function vfFetchJsonStorage(entity) {
+  var uri = vfGetUri(entity);
+  if (!uri) return Promise.reject(new Error("Sin URI de JsonStorage"));
+  var sep = uri.indexOf("?") === -1 ? "?" : "&";
+  return vfFetchWithTimeout(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {}, 6000)
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(vfNormalizeRecords);
+}
+
+function vfPutJsonStorage(entity, records) {
+  var uri = vfGetUri(entity);
+  var body = JSON.stringify({ entity: entity, updatedAt: new Date().toISOString(), records: records });
+  if (uri) {
+    var sep = uri.indexOf("?") === -1 ? "?" : "&";
+    return vfFetchWithTimeout(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
+      body: body
+    }, 6000).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return { uri: uri, provider: "jsonstorage" }; });
+  }
+  return vfFetchWithTimeout(VF_BASE_URL + "?apiKey=" + encodeURIComponent(VF_API_KEY), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
+    body: body
+  }, 6000)
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (data) {
+      if (data && data.uri) vfSaveUri(entity, data.uri);
+      return Object.assign({ provider: "jsonstorage" }, data || {});
+    });
+}
+
+function vfGetJsComRef(entity) {
+  try {
+    var raw = localStorage.getItem("vf_jsc_ref_" + entity);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.id) return parsed;
+    }
+  } catch (e) {}
+  return VF_SEED_JSCOM[entity] || null;
+}
+
+function vfSaveJsComRef(entity, ref) {
+  if (!ref || !ref.id) return;
+  var clean = { id: ref.id, url: VF_JSCOM_URL + "/" + ref.id, key: ref.key || "" };
+  VF_SEED_JSCOM[entity] = clean;
+  try { localStorage.setItem("vf_jsc_ref_" + entity, JSON.stringify(clean)); } catch (e) {}
+  if (VF_PREVIEW && window.parent) {
+    try {
+      window.parent.postMessage({
+        type: "vf-storage-jscom",
+        entity: entity,
+        jsComId: clean.id,
+        jsComUrl: clean.url,
+        jsComKey: clean.key
+      }, "*");
+    } catch (e) {}
+  }
+}
+
+function vfFetchJsonStorageCom(entity) {
+  var ref = vfGetJsComRef(entity);
+  if (!ref || !ref.id) return Promise.reject(new Error("Sin bin en JsonStorage.com."));
+  return vfFetchWithTimeout(VF_JSCOM_URL + "/" + encodeURIComponent(ref.id), {}, 6000)
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(vfNormalizeRecords);
+}
+
+function vfPutJsonStorageCom(entity, records) {
+  var ref = vfGetJsComRef(entity);
+  var body = JSON.stringify({ entity: entity, updatedAt: new Date().toISOString(), records: records });
+  if (body.length > 100 * 1024) {
+    return Promise.reject(new Error("Supera el límite de 100 KB de JsonStorage.com."));
+  }
+  var createNew = function () {
+    return vfFetchWithTimeout(VF_JSCOM_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body
+    }, 6000)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (d) {
+        if (!d || !d.id || !d.key) throw new Error("Respuesta inválida de JsonStorage.com.");
+        vfSaveJsComRef(entity, { id: d.id, key: d.key });
+        return { id: d.id, url: VF_JSCOM_URL + "/" + d.id, provider: "jsonstorage_com" };
+      });
+  };
+  if (ref && ref.id && ref.key) {
+    return vfFetchWithTimeout(VF_JSCOM_URL + "/" + encodeURIComponent(ref.id), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-Bin-Key": ref.key },
+      body: body
+    }, 6000).then(function (r) {
+      if (r.ok) {
+        return { id: ref.id, url: VF_JSCOM_URL + "/" + ref.id, provider: "jsonstorage_com" };
+      }
+      if (r.status === 404 || r.status === 401 || r.status === 403) {
+        return createNew();
+      }
+      throw new Error("HTTP " + r.status);
+    });
+  }
+  return createNew();
+}
+
 function vfFetchRecords(entity, allowEmptyOnFail) {
   if (VF_STORAGE_MODE === "jsonbin") {
     return vfFetchJsonBin(entity);
   }
+  if (VF_STORAGE_MODE === "jsonstorage_com") {
+    return vfGetJsComRef(entity) ? vfFetchJsonStorageCom(entity) : Promise.resolve([]);
+  }
   if (VF_STORAGE_MODE === "ftp") {
     return vfFetchFtpJson(entity);
   }
-  var uri = vfGetUri(entity);
-  var primaryPromise;
-  if (!uri) {
-    primaryPromise = Promise.reject(new Error("Sin URI de JsonStorage"));
-  } else {
-    var sep = uri.indexOf("?") === -1 ? "?" : "&";
-    primaryPromise = vfFetchWithTimeout(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {}, 6000)
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(vfNormalizeRecords);
-  }
   if (VF_STORAGE_MODE === "jsonstorage") {
-    return uri ? primaryPromise : Promise.resolve([]);
+    return vfGetUri(entity) ? vfFetchJsonStorage(entity) : Promise.resolve([]);
   }
-  return primaryPromise.catch(function (primaryErr) {
-    var pMsg = primaryErr && primaryErr.message ? primaryErr.message : "error de red";
-    var binId = vfGetFallbackBinId(entity);
-    var jbPromise = binId
-      ? vfFetchJsonBin(entity).then(function (recs) {
-          vfShowToast("JsonStorage no disponible. Datos leídos desde respaldo JSONBin.io.", "info");
+  // Auto order: 1. JSONBin.io -> 2. JsonStorage.net -> 3. JsonStorage.com -> 4. FTP (.json)
+  var binId = vfGetFallbackBinId(entity);
+  var uri = vfGetUri(entity);
+  var jscRef = vfGetJsComRef(entity);
+  var jbPromise = binId
+    ? vfFetchJsonBin(entity)
+    : Promise.reject(new Error("Sin copia en JSONBin.io."));
+  return jbPromise.catch(function (jbErr) {
+    var jsPromise = uri
+      ? vfFetchJsonStorage(entity).then(function (recs) {
+          vfShowToast("JSONBin.io no disponible. Datos leídos desde respaldo JsonStorage.net.", "info");
           return recs;
         })
-      : Promise.reject(new Error("Sin copia en JSONBin.io."));
-    return jbPromise.catch(function (jbErr) {
-      return vfFetchFtpJson(entity).then(function (recs) {
-        if (recs.length > 0 || !allowEmptyOnFail) {
-          vfShowToast("Datos leídos desde respaldo terciario FTP (" + entity + ".json).", "info");
-        }
-        return recs;
-      }).catch(function (ftpErr) {
-        if (!uri || allowEmptyOnFail) return [];
-        var jMsg = jbErr && jbErr.message ? jbErr.message : "error";
-        var fMsg = ftpErr && ftpErr.message ? ftpErr.message : "error";
-        throw new Error("JsonStorage: " + pMsg + " · JSONBin.io: " + jMsg + " · FTP: " + fMsg);
+      : Promise.reject(new Error("Sin URI de JsonStorage.net."));
+    return jsPromise.catch(function (jsErr) {
+      var jscPromise = jscRef && jscRef.id
+        ? vfFetchJsonStorageCom(entity).then(function (recs) {
+            vfShowToast("Datos leídos desde respaldo JsonStorage.com.", "info");
+            return recs;
+          })
+        : Promise.reject(new Error("Sin copia en JsonStorage.com."));
+      return jscPromise.catch(function (jscErr) {
+        return vfFetchFtpJson(entity).then(function (recs) {
+          if (recs.length > 0 || !allowEmptyOnFail) {
+            vfShowToast("Datos leídos desde respaldo FTP (" + entity + ".json).", "info");
+          }
+          return recs;
+        }).catch(function (ftpErr) {
+          if ((!binId && !uri && !(jscRef && jscRef.id)) || allowEmptyOnFail) return [];
+          var jMsg = jbErr && jbErr.message ? jbErr.message : "error";
+          var sMsg = jsErr && jsErr.message ? jsErr.message : "error";
+          var cMsg = jscErr && jscErr.message ? jscErr.message : "error";
+          var fMsg = ftpErr && ftpErr.message ? ftpErr.message : "error";
+          throw new Error("JSONBin.io: " + jMsg + " · JsonStorage.net: " + sMsg + " · JsonStorage.com: " + cMsg + " · FTP: " + fMsg);
+        });
       });
     });
   });
@@ -1094,45 +1224,34 @@ function vfPutRecords(entity, records) {
   if (VF_STORAGE_MODE === "jsonbin") {
     return vfPutJsonBin(entity, records);
   }
+  if (VF_STORAGE_MODE === "jsonstorage_com") {
+    return vfPutJsonStorageCom(entity, records);
+  }
   if (VF_STORAGE_MODE === "ftp") {
     return vfPutFtpJson(entity, records);
   }
-  var uri = vfGetUri(entity);
-  var body = JSON.stringify({ entity: entity, updatedAt: new Date().toISOString(), records: records });
-  var primaryPromise;
-  if (uri) {
-    var sep = uri.indexOf("?") === -1 ? "?" : "&";
-    primaryPromise = vfFetchWithTimeout(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
-      body: body
-    }, 6000).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return { uri: uri, provider: "jsonstorage" }; });
-  } else {
-    primaryPromise = vfFetchWithTimeout(VF_BASE_URL + "?apiKey=" + encodeURIComponent(VF_API_KEY), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
-      body: body
-    }, 6000)
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (data) {
-        if (data && data.uri) vfSaveUri(entity, data.uri);
-        return Object.assign({ provider: "jsonstorage" }, data || {});
-      });
-  }
   if (VF_STORAGE_MODE === "jsonstorage") {
-    return primaryPromise;
+    return vfPutJsonStorage(entity, records);
   }
-  return primaryPromise.catch(function (primaryErr) {
-    return vfPutJsonBin(entity, records).then(function (res) {
-      return Object.assign({ fallbackUsed: true, provider: "jsonbin" }, res || {});
-    }).catch(function (jbErr) {
-      return vfPutFtpJson(entity, records).then(function (ftpRes) {
-        return Object.assign({ fallbackUsed: true, provider: "ftp" }, ftpRes || {});
-      }).catch(function (ftpErr) {
-        var pMsg = primaryErr && primaryErr.message ? primaryErr.message : "Error de red";
-        var jMsg = jbErr && jbErr.message ? jbErr.message : "Error en respaldo";
-        var fMsg = ftpErr && ftpErr.message ? ftpErr.message : "Error en FTP";
-        throw new Error("JsonStorage: " + pMsg + " · JSONBin.io: " + jMsg + " · FTP: " + fMsg);
+  // Auto order: 1. JSONBin.io -> 2. JsonStorage.net -> 3. JsonStorage.com -> 4. FTP (.json)
+  return vfPutJsonBin(entity, records).then(function (res) {
+    return Object.assign({ provider: "jsonbin" }, res || {});
+  }).catch(function (jbErr) {
+    return vfPutJsonStorage(entity, records).then(function (jsRes) {
+      return Object.assign({ fallbackUsed: true, provider: "jsonstorage" }, jsRes || {});
+    }).catch(function (jsErr) {
+      return vfPutJsonStorageCom(entity, records).then(function (jscRes) {
+        return Object.assign({ fallbackUsed: true, provider: "jsonstorage_com" }, jscRes || {});
+      }).catch(function (jscErr) {
+        return vfPutFtpJson(entity, records).then(function (ftpRes) {
+          return Object.assign({ fallbackUsed: true, provider: "ftp" }, ftpRes || {});
+        }).catch(function (ftpErr) {
+          var jMsg = jbErr && jbErr.message ? jbErr.message : "Error en respaldo";
+          var sMsg = jsErr && jsErr.message ? jsErr.message : "Error de red";
+          var cMsg = jscErr && jscErr.message ? jscErr.message : "Error en JsonStorage.com";
+          var fMsg = ftpErr && ftpErr.message ? ftpErr.message : "Error en FTP";
+          throw new Error("JSONBin.io: " + jMsg + " · JsonStorage.net: " + sMsg + " · JsonStorage.com: " + cMsg + " · FTP: " + fMsg);
+        });
       });
     });
   });
@@ -1719,7 +1838,8 @@ function vfFitResponsive() {
         lines.push('        var wasEdit = editingIdx !== null;');
         lines.push('        VF_EDIT_INDEX = null;');
         lines.push('        var usedProv = saveRes && saveRes.provider;');
-        lines.push(`        var okMsg = usedProv === "ftp" ? (wasEdit ? "Actualizado en respaldo FTP (" + VF_ENTITY + ".json)." : "Guardado en respaldo FTP (" + VF_ENTITY + ".json).") : (usedProv === "jsonbin" ? (wasEdit ? "Actualizado en respaldo JSONBin.io." : "Guardado en respaldo JSONBin.io.") : (wasEdit ? "Registro actualizado en JsonStorage." : "${escapeJsString(c.actionMessage || 'Registro guardado en JsonStorage.')}"));`);
+        lines.push('        var usedFb = !!(saveRes && saveRes.fallbackUsed);');
+        lines.push(`        var okMsg = usedProv === "ftp" ? (wasEdit ? "Actualizado en respaldo FTP (" + VF_ENTITY + ".json)." : "Guardado en respaldo FTP (" + VF_ENTITY + ".json).") : (usedProv === "jsonstorage_com" ? (wasEdit ? "Actualizado en respaldo JsonStorage.com." : "Guardado en respaldo JsonStorage.com.") : (usedProv === "jsonbin" ? (wasEdit ? "Registro actualizado en JSONBin.io." : "Registro guardado en JSONBin.io.") : (usedFb ? (wasEdit ? "Actualizado en respaldo JsonStorage.net." : "Guardado en respaldo JsonStorage.net.") : (wasEdit ? "Registro actualizado en JsonStorage.net." : "${escapeJsString(c.actionMessage || 'Registro guardado en JsonStorage.net.')}"))));`);
         lines.push('        vfShowToast(okMsg, "success");');
         lines.push('        vfLoadDataGrid("", false);');
         lines.push('        if (window.parent && window.parent !== window) { try { window.parent.postMessage({ type: "vf-record-saved", entity: VF_ENTITY }, "*"); } catch (e) {} }');

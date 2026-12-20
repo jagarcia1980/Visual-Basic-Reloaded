@@ -147,6 +147,17 @@ export function formatAgeValue(raw: string): string {
 }
 
 export const JSONBIN_BASE_URL = 'https://api.jsonbin.io/v3/b';
+export const JSONSTORAGE_COM_BASE_URL = 'https://jsonstorage.com';
+const SAFE_JSCOM_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
+
+function extractJsonStorageComId(ref?: {jsComId?: string; jsComUrl?: string}): string {
+  if (ref?.jsComId && SAFE_JSCOM_ID_RE.test(ref.jsComId.trim())) {
+    return ref.jsComId.trim();
+  }
+  const url = (ref?.jsComUrl || '').trim();
+  const match = url.match(/^https:\/\/jsonstorage\.com\/([A-Za-z0-9_-]{6,64})(?:[/?#]|$)/i);
+  return match ? match[1] : '';
+}
 
 function extractJsonBinId(ref?: {fallbackBinId?: string; fallbackUri?: string}): string {
   if (ref?.fallbackBinId && /^[a-fA-F0-9]{24}$/.test(ref.fallbackBinId.trim())) {
@@ -348,10 +359,114 @@ export interface FtpOverrideInput {
 }
 
 export interface CollectionFetchOptions {
-  mode?: 'auto' | 'jsonstorage' | 'jsonbin' | 'ftp';
+  mode?: 'auto' | 'jsonstorage' | 'jsonbin' | 'jsonstorage_com' | 'ftp';
   fallbackApiKey?: string;
   entity?: string;
   ftpOverride?: FtpOverrideInput | null;
+}
+
+async function readJsonStorageCom(
+  ref?: StorageCollectionRef,
+): Promise<{ok: true; records: Array<Record<string, unknown>>} | {ok: false; error: string}> {
+  const id = extractJsonStorageComId(ref);
+  if (!id) {
+    return {ok: false, error: 'Aún no hay ningún bin creado en JsonStorage.com para esta entidad.'};
+  }
+  try {
+    const res = await fetchWithTimeout(`${JSONSTORAGE_COM_BASE_URL}/${encodeURIComponent(id)}`, {}, 6000);
+    if (!res.ok) {
+      return {ok: false, error: `Error HTTP ${res.status} al leer de JsonStorage.com.`};
+    }
+    const payload = await res.json();
+    return {ok: true, records: normalizeRecords(payload)};
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Tiempo agotado al conectar con JsonStorage.com.'
+          : err instanceof Error
+            ? err.message
+            : 'No se pudo conectar con JsonStorage.com.',
+    };
+  }
+}
+
+async function writeJsonStorageCom(
+  entity: string,
+  records: Array<Record<string, unknown>>,
+  existing?: StorageCollectionRef,
+): Promise<
+  | {ok: true; id: string; url: string; key: string; updatedAt: string}
+  | {ok: false; error: string}
+> {
+  const updatedAt = new Date().toISOString();
+  const body = JSON.stringify({entity, updatedAt, records});
+  if (new Blob([body]).size > 100 * 1024) {
+    return {ok: false, error: 'JsonStorage.com admite un máximo de 100 KB por bin gratuito.'};
+  }
+  const existingId = extractJsonStorageComId(existing);
+  const existingKey = (existing?.jsComKey || '').trim();
+  try {
+    if (existingId && existingKey) {
+      const putRes = await fetchWithTimeout(
+        `${JSONSTORAGE_COM_BASE_URL}/${encodeURIComponent(existingId)}`,
+        {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json', 'X-Bin-Key': existingKey},
+          body,
+        },
+        6000,
+      );
+      if (putRes.ok) {
+        return {
+          ok: true,
+          id: existingId,
+          url: `${JSONSTORAGE_COM_BASE_URL}/${existingId}`,
+          key: existingKey,
+          updatedAt,
+        };
+      }
+      if (putRes.status !== 404 && putRes.status !== 401 && putRes.status !== 403) {
+        return {ok: false, error: `Error HTTP ${putRes.status} al actualizar en JsonStorage.com.`};
+      }
+    }
+    const postRes = await fetchWithTimeout(
+      JSONSTORAGE_COM_BASE_URL,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body,
+      },
+      6000,
+    );
+    if (!postRes.ok) {
+      return {ok: false, error: `Error HTTP ${postRes.status} al crear en JsonStorage.com.`};
+    }
+    const data = (await postRes.json()) as {id?: string; url?: string; key?: string};
+    const nextId = typeof data.id === 'string' && SAFE_JSCOM_ID_RE.test(data.id) ? data.id : '';
+    const nextKey = typeof data.key === 'string' ? data.key.trim() : '';
+    if (!nextId || !nextKey) {
+      return {ok: false, error: 'JsonStorage.com no devolvió un ID o clave válida.'};
+    }
+    return {
+      ok: true,
+      id: nextId,
+      url: `${JSONSTORAGE_COM_BASE_URL}/${nextId}`,
+      key: nextKey,
+      updatedAt,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Tiempo agotado al conectar con JsonStorage.com.'
+          : err instanceof Error
+            ? err.message
+            : 'No se pudo conectar con JsonStorage.com.',
+    };
+  }
 }
 
 async function fetchFtpJsonViaIde(
@@ -456,7 +571,7 @@ async function writeFtpJsonViaIde(
   }
 }
 
-/** JsonStorage REST client with automatic JSONBin.io -> FTP (.json) fallback for IDE testing & inspection */
+/** Multi-tier JSON client: JSONBin.io -> JsonStorage.net -> JsonStorage.com -> FTP (.json) */
 export async function fetchCollectionRecords(
   collection: StorageCollectionRef,
   apiKey: string,
@@ -465,13 +580,14 @@ export async function fetchCollectionRecords(
   | {
       ok: true;
       records: Array<Record<string, unknown>>;
-      provider: 'jsonstorage' | 'jsonbin' | 'ftp';
+      provider: 'jsonstorage' | 'jsonbin' | 'jsonstorage_com' | 'ftp';
       fallbackUsed?: boolean;
     }
   | {ok: false; error: string}
 > {
   const mode = options?.mode || 'auto';
   const binId = extractJsonBinId(collection);
+  const jsComId = extractJsonStorageComId(collection);
   const entity = options?.entity || (collection?.ftpFile ? collection.ftpFile.replace(/\.json$/i, '') : '');
 
   if (mode === 'jsonbin') {
@@ -479,13 +595,22 @@ export async function fetchCollectionRecords(
     return jb.ok ? {ok: true, records: jb.records, provider: 'jsonbin'} : jb;
   }
 
+  if (mode === 'jsonstorage_com') {
+    const jsc = await readJsonStorageCom(collection);
+    return jsc.ok ? {ok: true, records: jsc.records, provider: 'jsonstorage_com'} : jsc;
+  }
+
   if (mode === 'ftp') {
     const ftpRes = await fetchFtpJsonViaIde(entity, options?.ftpOverride);
     return ftpRes.ok ? {ok: true, records: ftpRes.records, provider: 'ftp'} : ftpRes;
   }
 
-  let primaryError = '';
-  if (collection?.uri) {
+  const readJsonStorage = async (): Promise<
+    {ok: true; records: Array<Record<string, unknown>>} | {ok: false; error: string}
+  > => {
+    if (!collection?.uri) {
+      return {ok: false, error: 'Aún no hay ningún blob creado en JsonStorage.net para esta entidad.'};
+    }
     try {
       const sep = collection.uri.includes('?') ? '&' : '?';
       const res = await fetchWithTimeout(
@@ -494,50 +619,73 @@ export async function fetchCollectionRecords(
         6000,
       );
       if (!res.ok) {
-        primaryError = `Error HTTP ${res.status} al leer de JsonStorage.`;
-      } else {
-        const payload = await res.json();
-        return {ok: true, records: normalizeRecords(payload), provider: 'jsonstorage'};
+        return {ok: false, error: `Error HTTP ${res.status} al leer de JsonStorage.net.`};
       }
+      const payload = await res.json();
+      return {ok: true, records: normalizeRecords(payload)};
     } catch (err) {
-      primaryError =
-        err instanceof Error && err.name === 'AbortError'
-          ? 'Tiempo agotado al conectar con JsonStorage.'
-          : err instanceof Error
-            ? err.message
-            : 'No se pudo conectar con JsonStorage.';
+      return {
+        ok: false,
+        error:
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Tiempo agotado al conectar con JsonStorage.net.'
+            : err instanceof Error
+              ? err.message
+              : 'No se pudo conectar con JsonStorage.net.',
+      };
     }
-  } else {
-    primaryError = 'Aún no hay ningún blob creado en JsonStorage para esta entidad.';
+  };
+
+  if (mode === 'jsonstorage') {
+    const jsRes = await readJsonStorage();
+    return jsRes.ok ? {ok: true, records: jsRes.records, provider: 'jsonstorage'} : jsRes;
   }
 
-  if (mode === 'auto') {
-    let jbError = '';
-    if (binId) {
-      const jb = await fetchJsonBinViaIde(binId, options?.fallbackApiKey);
-      if (jb.ok) {
-        return {ok: true, records: jb.records, provider: 'jsonbin', fallbackUsed: true};
-      }
-      jbError = jb.error;
+  // Auto order: 1. JSONBin.io -> 2. JsonStorage.net -> 3. JsonStorage.com -> 4. FTP (.json)
+  let jbError = '';
+  if (binId) {
+    const jb = await fetchJsonBinViaIde(binId, options?.fallbackApiKey);
+    if (jb.ok) {
+      return {ok: true, records: jb.records, provider: 'jsonbin'};
     }
-
-    if (entity) {
-      const ftpRes = await fetchFtpJsonViaIde(entity, options?.ftpOverride);
-      if (ftpRes.ok) {
-        return {ok: true, records: ftpRes.records, provider: 'ftp', fallbackUsed: true};
-      }
-      const parts = [primaryError];
-      if (jbError) parts.push(`JSONBin.io: ${jbError}`);
-      parts.push(`FTP: ${ftpRes.error}`);
-      return {ok: false, error: parts.join(' · ')};
-    }
-
-    if (jbError) {
-      return {ok: false, error: `${primaryError} (Respaldo JSONBin.io: ${jbError})`};
-    }
+    jbError = jb.error;
   }
 
-  return {ok: false, error: primaryError};
+  let jsError = '';
+  if (collection?.uri) {
+    const jsRes = await readJsonStorage();
+    if (jsRes.ok) {
+      return {ok: true, records: jsRes.records, provider: 'jsonstorage', fallbackUsed: true};
+    }
+    jsError = jsRes.error;
+  }
+
+  let jscError = '';
+  if (jsComId) {
+    const jscRes = await readJsonStorageCom(collection);
+    if (jscRes.ok) {
+      return {ok: true, records: jscRes.records, provider: 'jsonstorage_com', fallbackUsed: true};
+    }
+    jscError = jscRes.error;
+  }
+
+  if (entity) {
+    const ftpRes = await fetchFtpJsonViaIde(entity, options?.ftpOverride);
+    if (ftpRes.ok) {
+      return {ok: true, records: ftpRes.records, provider: 'ftp', fallbackUsed: true};
+    }
+    const parts: string[] = [];
+    if (jbError) parts.push(`JSONBin.io: ${jbError}`);
+    if (jsError) parts.push(`JsonStorage.net: ${jsError}`);
+    if (jscError) parts.push(`JsonStorage.com: ${jscError}`);
+    parts.push(`FTP: ${ftpRes.error}`);
+    return {ok: false, error: parts.join(' · ')};
+  }
+
+  return {
+    ok: false,
+    error: jbError || jsError || jscError || 'Aún no hay ningún registro guardado para esta entidad.',
+  };
 }
 
 export async function createOrReplaceCollection(
@@ -550,7 +698,7 @@ export async function createOrReplaceCollection(
   | {
       ok: true;
       ref: StorageCollectionRef;
-      provider: 'jsonstorage' | 'jsonbin' | 'ftp';
+      provider: 'jsonstorage' | 'jsonbin' | 'jsonstorage_com' | 'ftp';
       fallbackUsed?: boolean;
     }
   | {ok: false; error: string}
@@ -578,6 +726,23 @@ export async function createOrReplaceCollection(
     };
   }
 
+  if (mode === 'jsonstorage_com') {
+    const jsc = await writeJsonStorageCom(entity, records, existing);
+    if (!jsc.ok) return jsc;
+    return {
+      ok: true,
+      provider: 'jsonstorage_com',
+      ref: {
+        ...(existing || {uri: ''}),
+        jsComId: jsc.id,
+        jsComUrl: jsc.url,
+        jsComKey: jsc.key,
+        lastProvider: 'jsonstorage_com',
+        updatedAt: jsc.updatedAt,
+      },
+    };
+  }
+
   if (mode === 'ftp') {
     const ftpRes = await writeFtpJsonViaIde(entity, records, options?.ftpOverride);
     if (!ftpRes.ok) return ftpRes;
@@ -594,28 +759,29 @@ export async function createOrReplaceCollection(
     };
   }
 
-  let primaryError = '';
-  try {
-    if (existing?.uri) {
-      const sep = existing.uri.includes('?') ? '&' : '?';
-      const res = await fetchWithTimeout(
-        `${existing.uri}${sep}apiKey=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'PUT',
-          headers: {'Content-Type': 'application/json', 'x-api-key': apiKey},
-          body,
-        },
-        6000,
-      );
-      if (res.ok) {
-        return {
-          ok: true,
-          provider: 'jsonstorage',
-          ref: {...existing, lastProvider: 'jsonstorage', updatedAt: new Date().toISOString()},
-        };
+  const writeJsonStorage = async (): Promise<
+    {ok: true; ref: StorageCollectionRef} | {ok: false; error: string}
+  > => {
+    try {
+      if (existing?.uri) {
+        const sep = existing.uri.includes('?') ? '&' : '?';
+        const res = await fetchWithTimeout(
+          `${existing.uri}${sep}apiKey=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json', 'x-api-key': apiKey},
+            body,
+          },
+          6000,
+        );
+        if (res.ok) {
+          return {
+            ok: true,
+            ref: {...existing, lastProvider: 'jsonstorage', updatedAt: new Date().toISOString()},
+          };
+        }
+        return {ok: false, error: `Error HTTP ${res.status} al actualizar en JsonStorage.net.`};
       }
-      primaryError = `Error HTTP ${res.status} al actualizar en JsonStorage.`;
-    } else {
       const res = await fetchWithTimeout(
         `${JSONSTORAGE_BASE_URL}?apiKey=${encodeURIComponent(apiKey)}`,
         {
@@ -625,77 +791,101 @@ export async function createOrReplaceCollection(
         },
         6000,
       );
-      if (res.ok) {
-        const data = (await res.json()) as {uri?: string; updatedAt?: string};
-        if (data?.uri) {
-          const parts = data.uri.split('/').filter(Boolean);
-          return {
-            ok: true,
-            provider: 'jsonstorage',
-            ref: {
-              ...(existing || {}),
-              uri: data.uri,
-              userId: parts.length >= 2 ? parts[parts.length - 2] : undefined,
-              itemId: parts.length >= 1 ? parts[parts.length - 1] : undefined,
-              lastProvider: 'jsonstorage',
-              updatedAt: data.updatedAt || new Date().toISOString(),
-            },
-          };
-        }
-        primaryError = 'JsonStorage no devolvió una URI válida.';
-      } else {
-        primaryError = `Error HTTP ${res.status} al crear en JsonStorage.`;
+      if (!res.ok) {
+        return {ok: false, error: `Error HTTP ${res.status} al crear en JsonStorage.net.`};
       }
+      const data = (await res.json()) as {uri?: string; updatedAt?: string};
+      if (!data?.uri) {
+        return {ok: false, error: 'JsonStorage.net no devolvió una URI válida.'};
+      }
+      const parts = data.uri.split('/').filter(Boolean);
+      return {
+        ok: true,
+        ref: {
+          ...(existing || {}),
+          uri: data.uri,
+          userId: parts.length >= 2 ? parts[parts.length - 2] : undefined,
+          itemId: parts.length >= 1 ? parts[parts.length - 1] : undefined,
+          lastProvider: 'jsonstorage',
+          updatedAt: data.updatedAt || new Date().toISOString(),
+        },
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error && err.name === 'AbortError'
+            ? 'Tiempo agotado al conectar con JsonStorage.net.'
+            : err instanceof Error
+              ? err.message
+              : 'Error de red con JsonStorage.net.',
+      };
     }
-  } catch (err) {
-    primaryError =
-      err instanceof Error && err.name === 'AbortError'
-        ? 'Tiempo agotado al conectar con JsonStorage.'
-        : err instanceof Error
-          ? err.message
-          : 'Error de red con JsonStorage.';
+  };
+
+  if (mode === 'jsonstorage') {
+    const jsRes = await writeJsonStorage();
+    return jsRes.ok ? {ok: true, ref: jsRes.ref, provider: 'jsonstorage'} : jsRes;
   }
 
-  if (mode === 'auto') {
-    const jb = await writeJsonBinViaIde(entity, records, existing, options?.fallbackApiKey);
-    if (jb.ok) {
-      return {
-        ok: true,
-        provider: 'jsonbin',
-        fallbackUsed: true,
-        ref: {
-          ...(existing || {uri: ''}),
-          fallbackBinId: jb.binId,
-          fallbackUri: jb.uri,
-          lastProvider: 'jsonbin',
-          updatedAt: jb.updatedAt,
-        },
-      };
-    }
-
-    const ftpRes = await writeFtpJsonViaIde(entity, records, options?.ftpOverride);
-    if (ftpRes.ok) {
-      return {
-        ok: true,
-        provider: 'ftp',
-        fallbackUsed: true,
-        ref: {
-          ...(existing || {uri: ''}),
-          ftpFile: ftpRes.filename,
-          ftpUrl: ftpRes.url,
-          lastProvider: 'ftp',
-          updatedAt: ftpRes.updatedAt,
-        },
-      };
-    }
-
+  // Auto order: 1. JSONBin.io -> 2. JsonStorage.net -> 3. JsonStorage.com -> 4. FTP (.json)
+  const jb = await writeJsonBinViaIde(entity, records, existing, options?.fallbackApiKey);
+  if (jb.ok) {
     return {
-      ok: false,
-      error: `JsonStorage: ${primaryError} · JSONBin.io: ${jb.error} · FTP: ${ftpRes.error}`,
+      ok: true,
+      provider: 'jsonbin',
+      ref: {
+        ...(existing || {uri: ''}),
+        fallbackBinId: jb.binId,
+        fallbackUri: jb.uri,
+        lastProvider: 'jsonbin',
+        updatedAt: jb.updatedAt,
+      },
     };
   }
 
-  return {ok: false, error: primaryError};
+  const jsRes = await writeJsonStorage();
+  if (jsRes.ok) {
+    return {ok: true, ref: jsRes.ref, provider: 'jsonstorage', fallbackUsed: true};
+  }
+
+  const jsc = await writeJsonStorageCom(entity, records, existing);
+  if (jsc.ok) {
+    return {
+      ok: true,
+      provider: 'jsonstorage_com',
+      fallbackUsed: true,
+      ref: {
+        ...(existing || {uri: ''}),
+        jsComId: jsc.id,
+        jsComUrl: jsc.url,
+        jsComKey: jsc.key,
+        lastProvider: 'jsonstorage_com',
+        updatedAt: jsc.updatedAt,
+      },
+    };
+  }
+
+  const ftpRes = await writeFtpJsonViaIde(entity, records, options?.ftpOverride);
+  if (ftpRes.ok) {
+    return {
+      ok: true,
+      provider: 'ftp',
+      fallbackUsed: true,
+      ref: {
+        ...(existing || {uri: ''}),
+        ftpFile: ftpRes.filename,
+        ftpUrl: ftpRes.url,
+        lastProvider: 'ftp',
+        updatedAt: ftpRes.updatedAt,
+      },
+    };
+  }
+
+  return {
+    ok: false,
+    error: `JSONBin.io: ${jb.error} · JsonStorage.net: ${jsRes.error} · JsonStorage.com: ${jsc.error} · FTP: ${ftpRes.error}`,
+  };
 }
 
 export function getFormHtmlFilename(formName: string): string {

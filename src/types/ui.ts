@@ -68,7 +68,7 @@ export interface LibraryConfig {
   fontawesome: boolean;
 }
 
-export type StorageMode = 'auto' | 'jsonstorage' | 'jsonbin' | 'ftp';
+export type StorageMode = 'auto' | 'jsonstorage' | 'jsonbin' | 'jsonstorage_com' | 'ftp';
 
 export interface StorageCollectionRef {
   uri: string;
@@ -76,9 +76,12 @@ export interface StorageCollectionRef {
   itemId?: string;
   fallbackUri?: string;
   fallbackBinId?: string;
+  jsComId?: string;
+  jsComUrl?: string;
+  jsComKey?: string;
   ftpFile?: string;
   ftpUrl?: string;
-  lastProvider?: 'jsonstorage' | 'jsonbin' | 'ftp';
+  lastProvider?: 'jsonstorage' | 'jsonbin' | 'jsonstorage_com' | 'ftp';
   updatedAt?: string;
 }
 

@@ -11,6 +11,7 @@ interface PreviewPaneProps {
   onSelectForm: (formId: string) => void;
   onSaveStorageUri: (entity: string, uri: string) => void;
   onSaveStorageFallback?: (entity: string, fallbackBinId: string, fallbackUri: string) => void;
+  onSaveStorageJsCom?: (entity: string, jsComId: string, jsComUrl: string, jsComKey: string) => void;
   onSaveStorageFtp?: (entity: string, ftpFile: string, ftpUrl: string) => void;
 }
 
@@ -36,6 +37,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
   onSelectForm,
   onSaveStorageUri,
   onSaveStorageFallback,
+  onSaveStorageJsCom,
   onSaveStorageFtp,
 }) => {
   const [device, setDevice] = useState<DeviceSize>('desktop');
@@ -256,6 +258,14 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
             );
           });
       } else if (
+        data.type === 'vf-storage-jscom' &&
+        typeof data.entity === 'string' &&
+        typeof data.jsComId === 'string' &&
+        typeof data.jsComUrl === 'string' &&
+        typeof data.jsComKey === 'string'
+      ) {
+        onSaveStorageJsCom?.(data.entity, data.jsComId, data.jsComUrl, data.jsComKey);
+      } else if (
         data.type === 'vf-storage-ftp' &&
         typeof data.entity === 'string' &&
         typeof data.ftpFile === 'string'
@@ -334,7 +344,15 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
     };
     window.addEventListener('message', handleMsg);
     return () => window.removeEventListener('message', handleMsg);
-  }, [doc.forms, ftpOverride, onSaveStorageFallback, onSaveStorageFtp, onSaveStorageUri, onSelectForm]);
+  }, [
+    doc.forms,
+    ftpOverride,
+    onSaveStorageFallback,
+    onSaveStorageFtp,
+    onSaveStorageJsCom,
+    onSaveStorageUri,
+    onSelectForm,
+  ]);
 
   // Drag & resize floating windows inside PreviewPane (mouse, touch, stylus)
   useEffect(() => {
