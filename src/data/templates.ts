@@ -1,5 +1,6 @@
 import {FormEntry, UiDocument} from '../types/ui';
 import {DEFAULT_JSONSTORAGE_API_KEY} from '../utils/entityInference';
+import {EXTRA_TEMPLATES} from './extraTemplates';
 
 export interface TemplatePreset {
   id: string;
@@ -144,7 +145,7 @@ export const TEMPLATES: TemplatePreset[] = [
             showTitleBar: false,
             showWindowButtons: false,
             showStatusBar: true,
-            statusBarText: 'Aplicación simple',
+            statusBarText: 'Más aplicaciones educativas en tuescritoriodocente.es',
             gridSize: 10,
             snapToGrid: true,
             showGrid: true,
@@ -5354,6 +5355,7 @@ export const TEMPLATES: TemplatePreset[] = [
       ],
     }),
   },
+  ...EXTRA_TEMPLATES,
   {
     id: 'en-blanco',
     title: 'Proyecto en blanco',
