@@ -3,11 +3,15 @@ import {Maximize2, Minimize2, Minus, Monitor, RotateCw, Smartphone, Tablet, X} f
 import {FormEntry, UiDocument} from '../types/ui';
 import {getFormHtmlFilename} from '../utils/entityInference';
 import {generateHtml5} from '../utils/htmlExporter';
+import type {FtpSessionOverride} from './PublishModal';
 
 interface PreviewPaneProps {
   doc: UiDocument;
+  ftpOverride?: FtpSessionOverride | null;
   onSelectForm: (formId: string) => void;
   onSaveStorageUri: (entity: string, uri: string) => void;
+  onSaveStorageFallback?: (entity: string, fallbackBinId: string, fallbackUri: string) => void;
+  onSaveStorageFtp?: (entity: string, ftpFile: string, ftpUrl: string) => void;
 }
 
 type DeviceSize = 'desktop' | 'tablet' | 'mobile';
@@ -28,8 +32,11 @@ interface FloatingWinState {
 
 export const PreviewPane: React.FC<PreviewPaneProps> = ({
   doc,
+  ftpOverride,
   onSelectForm,
   onSaveStorageUri,
+  onSaveStorageFallback,
+  onSaveStorageFtp,
 }) => {
   const [device, setDevice] = useState<DeviceSize>('desktop');
   const [landscape, setLandscape] = useState(false);
@@ -187,6 +194,137 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
         typeof data.uri === 'string'
       ) {
         onSaveStorageUri(data.entity, data.uri);
+      } else if (
+        data.type === 'vf-storage-fallback' &&
+        typeof data.entity === 'string' &&
+        typeof data.fallbackBinId === 'string' &&
+        typeof data.fallbackUri === 'string'
+      ) {
+        onSaveStorageFallback?.(data.entity, data.fallbackBinId, data.fallbackUri);
+      } else if (
+        data.type === 'vf-jsonbin-req' &&
+        typeof data.reqId === 'string' &&
+        (data.action === 'read' || data.action === 'write') &&
+        e.source &&
+        typeof (e.source as Window).postMessage === 'function'
+      ) {
+        const replyTarget = e.source as Window;
+        const reqId = data.reqId;
+        const endpoint =
+          data.action === 'read' ? '/api/storage/jsonbin/read' : '/api/storage/jsonbin/write';
+        const payload = data.payload && typeof data.payload === 'object' ? data.payload : {};
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'VisualBasicReloaded',
+          },
+          body: JSON.stringify(payload),
+        })
+          .then(async (res) => {
+            const json = (await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              error?: string;
+              binId?: string;
+              uri?: string;
+              records?: unknown[];
+            };
+            if (!res.ok || !json.ok) {
+              replyTarget.postMessage(
+                {
+                  type: 'vf-jsonbin-res',
+                  reqId,
+                  ok: false,
+                  error: json.error || `Error HTTP ${res.status} en JSONBin.io.`,
+                },
+                '*',
+              );
+              return;
+            }
+            replyTarget.postMessage({type: 'vf-jsonbin-res', reqId, ok: true, data: json}, '*');
+          })
+          .catch((err: unknown) => {
+            replyTarget.postMessage(
+              {
+                type: 'vf-jsonbin-res',
+                reqId,
+                ok: false,
+                error:
+                  err instanceof Error ? err.message : 'No se pudo contactar el proxy de JSONBin.io.',
+              },
+              '*',
+            );
+          });
+      } else if (
+        data.type === 'vf-storage-ftp' &&
+        typeof data.entity === 'string' &&
+        typeof data.ftpFile === 'string'
+      ) {
+        onSaveStorageFtp?.(
+          data.entity,
+          data.ftpFile,
+          typeof data.ftpUrl === 'string' ? data.ftpUrl : '',
+        );
+      } else if (
+        data.type === 'vf-ftp-req' &&
+        typeof data.reqId === 'string' &&
+        (data.action === 'read' || data.action === 'write') &&
+        e.source &&
+        typeof (e.source as Window).postMessage === 'function'
+      ) {
+        const replyTarget = e.source as Window;
+        const reqId = data.reqId;
+        const endpoint =
+          data.action === 'read' ? '/api/storage/ftp/read' : '/api/storage/ftp/write';
+        const basePayload =
+          data.payload && typeof data.payload === 'object'
+            ? (data.payload as Record<string, unknown>)
+            : {};
+        const reqBody = ftpOverride?.host?.trim()
+          ? {...basePayload, ftpOverride}
+          : basePayload;
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'VisualBasicReloaded',
+          },
+          body: JSON.stringify(reqBody),
+        })
+          .then(async (res) => {
+            const json = (await res.json().catch(() => ({}))) as {
+              ok?: boolean;
+              error?: string;
+              filename?: string;
+              url?: string;
+              records?: unknown[];
+            };
+            if (!res.ok || !json.ok) {
+              replyTarget.postMessage(
+                {
+                  type: 'vf-ftp-res',
+                  reqId,
+                  ok: false,
+                  error: json.error || `Error HTTP ${res.status} en respaldo FTP.`,
+                },
+                '*',
+              );
+              return;
+            }
+            replyTarget.postMessage({type: 'vf-ftp-res', reqId, ok: true, data: json}, '*');
+          })
+          .catch((err: unknown) => {
+            replyTarget.postMessage(
+              {
+                type: 'vf-ftp-res',
+                reqId,
+                ok: false,
+                error:
+                  err instanceof Error ? err.message : 'No se pudo contactar el respaldo FTP.',
+              },
+              '*',
+            );
+          });
       } else if (data.type === 'vf-record-saved') {
         setReloadKey((k) => k + 1);
       } else if (data.type === 'vf-close-form' && typeof data.formName === 'string') {
@@ -196,7 +334,7 @@ export const PreviewPane: React.FC<PreviewPaneProps> = ({
     };
     window.addEventListener('message', handleMsg);
     return () => window.removeEventListener('message', handleMsg);
-  }, [doc.forms, onSaveStorageUri, onSelectForm]);
+  }, [doc.forms, ftpOverride, onSaveStorageFallback, onSaveStorageFtp, onSaveStorageUri, onSelectForm]);
 
   // Drag & resize floating windows inside PreviewPane (mouse, touch, stylus)
   useEffect(() => {

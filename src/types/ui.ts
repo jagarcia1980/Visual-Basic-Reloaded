@@ -68,16 +68,26 @@ export interface LibraryConfig {
   fontawesome: boolean;
 }
 
+export type StorageMode = 'auto' | 'jsonstorage' | 'jsonbin' | 'ftp';
+
 export interface StorageCollectionRef {
   uri: string;
   userId?: string;
   itemId?: string;
+  fallbackUri?: string;
+  fallbackBinId?: string;
+  ftpFile?: string;
+  ftpUrl?: string;
+  lastProvider?: 'jsonstorage' | 'jsonbin' | 'ftp';
   updatedAt?: string;
 }
 
 export interface StorageConfig {
   provider: 'jsonstorage';
+  mode?: StorageMode;
   apiKey: string;
+  fallbackProvider?: 'jsonbin';
+  fallbackApiKey?: string;
   collections: Record<string, StorageCollectionRef>;
 }
 

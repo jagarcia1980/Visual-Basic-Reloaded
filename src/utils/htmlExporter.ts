@@ -3,6 +3,7 @@ import {ControlItem, FormConfig, FormEntry, UiDocument} from '../types/ui';
 import {
   DEFAULT_JSONSTORAGE_API_KEY,
   INPUT_CONTROL_TYPES,
+  JSONBIN_BASE_URL,
   JSONSTORAGE_BASE_URL,
   getFormHtmlFilename,
   inferEntityName,
@@ -228,10 +229,20 @@ export function parseUiDocument(
       },
       storage: {
         provider: 'jsonstorage',
+        mode:
+          stor.mode === 'jsonbin' ||
+          stor.mode === 'jsonstorage' ||
+          stor.mode === 'ftp' ||
+          stor.mode === 'auto'
+            ? stor.mode
+            : 'auto',
         apiKey:
           typeof stor.apiKey === 'string' && stor.apiKey.trim()
             ? stor.apiKey.trim()
             : DEFAULT_JSONSTORAGE_API_KEY,
+        fallbackProvider: 'jsonbin',
+        fallbackApiKey:
+          typeof stor.fallbackApiKey === 'string' ? stor.fallbackApiKey.trim() : '',
         collections:
           stor.collections && typeof stor.collections === 'object' ? stor.collections : {},
       },
@@ -654,9 +665,22 @@ function buildRuntimeScript(
 ): string {
   const entityName = inferEntityName(entry.form.name);
   const apiKey = doc.storage.apiKey || DEFAULT_JSONSTORAGE_API_KEY;
+  const storageMode = doc.storage.mode || 'auto';
+  const fallbackApiKey = (doc.storage.fallbackApiKey || '').trim();
   const seedUris: Record<string, string> = {};
+  const seedFallbackIds: Record<string, string> = {};
+  const seedFtpUrls: Record<string, string> = {};
   Object.entries(doc.storage.collections || {}).forEach(([k, ref]) => {
     if (ref?.uri) seedUris[k] = ref.uri;
+    const rawBin =
+      ref?.fallbackBinId ||
+      (ref?.fallbackUri?.match(/api\.jsonbin\.io\/v3\/b\/([a-fA-F0-9]{24})/i)?.[1] ?? '');
+    if (rawBin && /^[a-fA-F0-9]{24}$/.test(rawBin)) {
+      seedFallbackIds[k] = rawBin;
+    }
+    if (ref?.ftpUrl) {
+      seedFtpUrls[k] = ref.ftpUrl;
+    }
   });
 
   const formsMeta: Record<
@@ -696,9 +720,14 @@ function buildRuntimeScript(
   lines.push(`var VF_ENTITY = "${escapeJsString(entityName)}";`);
   lines.push(`var VF_CURRENT_FORM = ${JSON.stringify(entry.form.name)};`);
   lines.push(`var VF_EDIT_INDEX = null;`);
+  lines.push(`var VF_STORAGE_MODE = "${storageMode}";`);
   lines.push(`var VF_API_KEY = "${escapeJsString(apiKey)}";`);
   lines.push(`var VF_BASE_URL = "${JSONSTORAGE_BASE_URL}";`);
+  lines.push(`var VF_JSONBIN_URL = "${JSONBIN_BASE_URL}";`);
+  lines.push(`var VF_FALLBACK_KEY = "${escapeJsString(fallbackApiKey)}";`);
   lines.push(`var VF_SEED_URIS = ${JSON.stringify(seedUris)};`);
+  lines.push(`var VF_SEED_FALLBACK_IDS = ${JSON.stringify(seedFallbackIds)};`);
+  lines.push(`var VF_SEED_FTP_URLS = ${JSON.stringify(seedFtpUrls)};`);
   lines.push(`var VF_FORMS_META = ${JSON.stringify(formsMeta)};`);
   lines.push(`var VF_PREVIEW = ${previewMode ? 'true' : 'false'};`);
   lines.push(`var VF_FULLSCREEN = ${entry.form.fullScreen ? 'true' : 'false'};`);
@@ -788,40 +817,325 @@ function vfValidateRequired() {
   return ok;
 }
 
-function vfFetchRecords(entity) {
-  var uri = vfGetUri(entity);
-  if (!uri) return Promise.resolve([]);
-  var sep = uri.indexOf("?") === -1 ? "?" : "&";
-  return fetch(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY))
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-    .then(function (data) {
-      if (Array.isArray(data && data.records)) return data.records;
-      if (Array.isArray(data)) return data;
-      return [];
+function vfGetFallbackBinId(entity) {
+  try {
+    var saved = localStorage.getItem("vf_jb_id_" + entity);
+    if (saved) return saved;
+  } catch (e) {}
+  return VF_SEED_FALLBACK_IDS[entity] || "";
+}
+
+function vfSaveFallbackBinId(entity, binId) {
+  if (!binId) return;
+  var uri = VF_JSONBIN_URL + "/" + binId;
+  VF_SEED_FALLBACK_IDS[entity] = binId;
+  try { localStorage.setItem("vf_jb_id_" + entity, binId); } catch (e) {}
+  if (VF_PREVIEW && window.parent) {
+    try {
+      window.parent.postMessage({ type: "vf-storage-fallback", entity: entity, fallbackBinId: binId, fallbackUri: uri }, "*");
+    } catch (e) {}
+  }
+}
+
+function vfFetchWithTimeout(url, opts, timeoutMs) {
+  if (typeof AbortController === "undefined") {
+    return fetch(url, opts || {});
+  }
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 6000);
+  var reqOpts = Object.assign({}, opts || {}, { signal: ctrl.signal });
+  return fetch(url, reqOpts).finally(function () { clearTimeout(timer); });
+}
+
+function vfNormalizeRecords(data) {
+  var root = (data && typeof data === "object" && !Array.isArray(data) && "record" in data) ? data.record : data;
+  if (Array.isArray(root && root.records)) return root.records;
+  if (Array.isArray(root)) return root;
+  return [];
+}
+
+function vfCanUseJsonBinDirect() {
+  return !!VF_FALLBACK_KEY;
+}
+
+function vfJsonBinViaParent(action, payload) {
+  return new Promise(function (resolve, reject) {
+    if (!VF_PREVIEW || !window.parent || window.parent === window) {
+      reject(new Error("Proxy del editor no disponible."));
+      return;
+    }
+    var reqId = "jb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", onMsg);
+      reject(new Error("Tiempo agotado al conectar con el proxy de JSONBin.io."));
+    }, 12000);
+    function onMsg(ev) {
+      var d = ev && ev.data;
+      if (!d || d.type !== "vf-jsonbin-res" || d.reqId !== reqId || done) return;
+      done = true;
+      clearTimeout(timer);
+      window.removeEventListener("message", onMsg);
+      if (d.ok) resolve(d.data || {});
+      else reject(new Error(d.error || "Error al conectar con JSONBin.io."));
+    }
+    window.addEventListener("message", onMsg);
+    window.parent.postMessage({ type: "vf-jsonbin-req", reqId: reqId, action: action, payload: payload }, "*");
+  });
+}
+
+function vfFetchJsonBinDirect(binId) {
+  var url = VF_JSONBIN_URL + "/" + binId + "/latest";
+  var attempt = function (hdr) {
+    var h = { "X-Bin-Meta": "false" };
+    h[hdr] = VF_FALLBACK_KEY;
+    return vfFetchWithTimeout(url, { headers: h }, 8000);
+  };
+  return attempt("X-Master-Key")
+    .then(function (r) {
+      if (r.status === 401 || r.status === 403) {
+        return attempt("X-Access-Key").then(function (r2) { return r2.ok ? r2 : r; });
+      }
+      return r;
+    })
+    .then(function (r) {
+      if (!r.ok) throw new Error("JSONBin HTTP " + r.status);
+      return r.json();
+    })
+    .then(vfNormalizeRecords);
+}
+
+function vfPutJsonBinDirect(entity, binId, bodyObj) {
+  var url = binId ? (VF_JSONBIN_URL + "/" + binId) : VF_JSONBIN_URL;
+  var safeName = String(entity || "Datos").replace(/[^\\w\\s-]/g, "_").slice(0, 60) || "Datos";
+  var attempt = function (hdr) {
+    var h = { "Content-Type": "application/json" };
+    h[hdr] = VF_FALLBACK_KEY;
+    if (!binId) { h["X-Bin-Name"] = safeName; h["X-Bin-Private"] = "true"; }
+    return vfFetchWithTimeout(url, {
+      method: binId ? "PUT" : "POST",
+      headers: h,
+      body: JSON.stringify(bodyObj)
+    }, 8000);
+  };
+  return attempt("X-Master-Key")
+    .then(function (r) {
+      if (r.status === 401 || r.status === 403) {
+        return attempt("X-Access-Key").then(function (r2) { return r2.ok ? r2 : r; });
+      }
+      return r;
+    })
+    .then(function (r) {
+      if (!r.ok) throw new Error("JSONBin HTTP " + r.status);
+      return r.json();
+    })
+    .then(function (d) {
+      var nextId = binId || (d && d.metadata && d.metadata.id) || "";
+      if (nextId) vfSaveFallbackBinId(entity, nextId);
+      return { uri: nextId ? (VF_JSONBIN_URL + "/" + nextId) : "", binId: nextId, provider: "jsonbin" };
     });
 }
 
+function vfFetchJsonBin(entity) {
+  var binId = vfGetFallbackBinId(entity);
+  if (!binId) return Promise.resolve([]);
+  if (VF_PREVIEW && window.parent && window.parent !== window) {
+    var payload = VF_FALLBACK_KEY ? { binId: binId, apiKey: VF_FALLBACK_KEY } : { binId: binId };
+    return vfJsonBinViaParent("read", payload)
+      .then(function (d) { return Array.isArray(d.records) ? d.records : []; })
+      .catch(function (err) {
+        if (!vfCanUseJsonBinDirect()) throw err;
+        return vfFetchJsonBinDirect(binId);
+      });
+  }
+  if (!vfCanUseJsonBinDirect()) {
+    return Promise.reject(new Error("Respaldo JSONBin.io no configurado en este HTML5 exportado."));
+  }
+  return vfFetchJsonBinDirect(binId);
+}
+
+function vfPutJsonBin(entity, records) {
+  var binId = vfGetFallbackBinId(entity);
+  var bodyObj = { entity: entity, updatedAt: new Date().toISOString(), records: records };
+  if (VF_PREVIEW && window.parent && window.parent !== window) {
+    var reqBody = { entity: entity, records: records };
+    if (binId) reqBody.binId = binId;
+    if (VF_FALLBACK_KEY) reqBody.apiKey = VF_FALLBACK_KEY;
+    return vfJsonBinViaParent("write", reqBody)
+      .then(function (d) {
+        if (!d || !d.binId) throw new Error("JSONBin.io no devolvió un identificador de bin válido.");
+        vfSaveFallbackBinId(entity, d.binId);
+        return { uri: d.uri, binId: d.binId, provider: "jsonbin" };
+      })
+      .catch(function (err) {
+        if (!vfCanUseJsonBinDirect()) throw err;
+        return vfPutJsonBinDirect(entity, binId, bodyObj);
+      });
+  }
+  if (!vfCanUseJsonBinDirect()) {
+    return Promise.reject(new Error("Respaldo JSONBin.io no configurado en este HTML5 exportado."));
+  }
+  return vfPutJsonBinDirect(entity, binId, bodyObj);
+}
+
+function vfSaveFtpMeta(entity, filename, url) {
+  if (url) VF_SEED_FTP_URLS[entity] = url;
+  if (VF_PREVIEW && window.parent) {
+    try {
+      window.parent.postMessage({ type: "vf-storage-ftp", entity: entity, ftpFile: filename, ftpUrl: url || "" }, "*");
+    } catch (e) {}
+  }
+}
+
+function vfFtpViaParent(action, payload) {
+  return new Promise(function (resolve, reject) {
+    if (!VF_PREVIEW || !window.parent || window.parent === window) {
+      reject(new Error("El respaldo FTP requiere el servidor proxy del editor."));
+      return;
+    }
+    var reqId = "ftp_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", onMsg);
+      reject(new Error("Tiempo agotado al conectar con el servidor FTP."));
+    }, 15000);
+    function onMsg(ev) {
+      var d = ev && ev.data;
+      if (!d || d.type !== "vf-ftp-res" || d.reqId !== reqId || done) return;
+      done = true;
+      clearTimeout(timer);
+      window.removeEventListener("message", onMsg);
+      if (d.ok) resolve(d.data || {});
+      else reject(new Error(d.error || "Error al operar con el archivo JSON en FTP."));
+    }
+    window.addEventListener("message", onMsg);
+    window.parent.postMessage({ type: "vf-ftp-req", reqId: reqId, action: action, payload: payload }, "*");
+  });
+}
+
+function vfFetchFtpJson(entity) {
+  if (VF_PREVIEW && window.parent && window.parent !== window) {
+    return vfFtpViaParent("read", { entity: entity }).then(function (d) {
+      if (d && d.filename) vfSaveFtpMeta(entity, d.filename, d.url || "");
+      return Array.isArray(d && d.records) ? d.records : [];
+    });
+  }
+  var pubUrl = VF_SEED_FTP_URLS[entity];
+  if (pubUrl) {
+    return vfFetchWithTimeout(pubUrl + (pubUrl.indexOf("?") === -1 ? "?" : "&") + "_t=" + Date.now(), {}, 8000)
+      .then(function (r) { if (!r.ok) throw new Error("FTP HTTP " + r.status); return r.json(); })
+      .then(vfNormalizeRecords);
+  }
+  return Promise.reject(new Error("Sin URL pública de respaldo FTP para " + entity + ".json."));
+}
+
+function vfPutFtpJson(entity, records) {
+  if (VF_PREVIEW && window.parent && window.parent !== window) {
+    return vfFtpViaParent("write", { entity: entity, records: records }).then(function (d) {
+      var fname = (d && d.filename) || (entity + ".json");
+      var url = (d && d.url) || "";
+      vfSaveFtpMeta(entity, fname, url);
+      return { provider: "ftp", filename: fname, url: url };
+    });
+  }
+  return Promise.reject(new Error("La escritura de respaldo .json en FTP solo está disponible desde el proxy del editor."));
+}
+
+function vfFetchRecords(entity, allowEmptyOnFail) {
+  if (VF_STORAGE_MODE === "jsonbin") {
+    return vfFetchJsonBin(entity);
+  }
+  if (VF_STORAGE_MODE === "ftp") {
+    return vfFetchFtpJson(entity);
+  }
+  var uri = vfGetUri(entity);
+  var primaryPromise;
+  if (!uri) {
+    primaryPromise = Promise.reject(new Error("Sin URI de JsonStorage"));
+  } else {
+    var sep = uri.indexOf("?") === -1 ? "?" : "&";
+    primaryPromise = vfFetchWithTimeout(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {}, 6000)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(vfNormalizeRecords);
+  }
+  if (VF_STORAGE_MODE === "jsonstorage") {
+    return uri ? primaryPromise : Promise.resolve([]);
+  }
+  return primaryPromise.catch(function (primaryErr) {
+    var pMsg = primaryErr && primaryErr.message ? primaryErr.message : "error de red";
+    var binId = vfGetFallbackBinId(entity);
+    var jbPromise = binId
+      ? vfFetchJsonBin(entity).then(function (recs) {
+          vfShowToast("JsonStorage no disponible. Datos leídos desde respaldo JSONBin.io.", "info");
+          return recs;
+        })
+      : Promise.reject(new Error("Sin copia en JSONBin.io."));
+    return jbPromise.catch(function (jbErr) {
+      return vfFetchFtpJson(entity).then(function (recs) {
+        if (recs.length > 0 || !allowEmptyOnFail) {
+          vfShowToast("Datos leídos desde respaldo terciario FTP (" + entity + ".json).", "info");
+        }
+        return recs;
+      }).catch(function (ftpErr) {
+        if (!uri || allowEmptyOnFail) return [];
+        var jMsg = jbErr && jbErr.message ? jbErr.message : "error";
+        var fMsg = ftpErr && ftpErr.message ? ftpErr.message : "error";
+        throw new Error("JsonStorage: " + pMsg + " · JSONBin.io: " + jMsg + " · FTP: " + fMsg);
+      });
+    });
+  });
+}
+
 function vfPutRecords(entity, records) {
+  if (VF_STORAGE_MODE === "jsonbin") {
+    return vfPutJsonBin(entity, records);
+  }
+  if (VF_STORAGE_MODE === "ftp") {
+    return vfPutFtpJson(entity, records);
+  }
   var uri = vfGetUri(entity);
   var body = JSON.stringify({ entity: entity, updatedAt: new Date().toISOString(), records: records });
+  var primaryPromise;
   if (uri) {
     var sep = uri.indexOf("?") === -1 ? "?" : "&";
-    return fetch(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {
+    primaryPromise = vfFetchWithTimeout(uri + sep + "apiKey=" + encodeURIComponent(VF_API_KEY), {
       method: "PUT",
       headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
       body: body
-    }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return { uri: uri }; });
+    }, 6000).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return { uri: uri, provider: "jsonstorage" }; });
+  } else {
+    primaryPromise = vfFetchWithTimeout(VF_BASE_URL + "?apiKey=" + encodeURIComponent(VF_API_KEY), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
+      body: body
+    }, 6000)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        if (data && data.uri) vfSaveUri(entity, data.uri);
+        return Object.assign({ provider: "jsonstorage" }, data || {});
+      });
   }
-  return fetch(VF_BASE_URL + "?apiKey=" + encodeURIComponent(VF_API_KEY), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-api-key": VF_API_KEY },
-    body: body
-  })
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-    .then(function (data) {
-      if (data && data.uri) vfSaveUri(entity, data.uri);
-      return data;
+  if (VF_STORAGE_MODE === "jsonstorage") {
+    return primaryPromise;
+  }
+  return primaryPromise.catch(function (primaryErr) {
+    return vfPutJsonBin(entity, records).then(function (res) {
+      return Object.assign({ fallbackUsed: true, provider: "jsonbin" }, res || {});
+    }).catch(function (jbErr) {
+      return vfPutFtpJson(entity, records).then(function (ftpRes) {
+        return Object.assign({ fallbackUsed: true, provider: "ftp" }, ftpRes || {});
+      }).catch(function (ftpErr) {
+        var pMsg = primaryErr && primaryErr.message ? primaryErr.message : "Error de red";
+        var jMsg = jbErr && jbErr.message ? jbErr.message : "Error en respaldo";
+        var fMsg = ftpErr && ftpErr.message ? ftpErr.message : "Error en FTP";
+        throw new Error("JsonStorage: " + pMsg + " · JSONBin.io: " + jMsg + " · FTP: " + fMsg);
+      });
     });
+  });
 }
 
 function vfResolveEditForm(entity, explicitName) {
@@ -1387,7 +1701,7 @@ function vfFitResponsive() {
         lines.push(`    b_${id}.disabled = true;`);
         lines.push('    var rec = vfCollectRecord();');
         lines.push('    var editingIdx = VF_EDIT_INDEX;');
-        lines.push('    vfFetchRecords(VF_ENTITY)');
+        lines.push('    vfFetchRecords(VF_ENTITY, editingIdx === null)');
         lines.push('      .then(function (list) {');
         lines.push('        var nextList;');
         lines.push('        if (editingIdx !== null && list[editingIdx]) {');
@@ -1401,10 +1715,12 @@ function vfFitResponsive() {
         lines.push('        }');
         lines.push('        return vfPutRecords(VF_ENTITY, nextList);');
         lines.push('      })');
-        lines.push('      .then(function () {');
+        lines.push('      .then(function (saveRes) {');
         lines.push('        var wasEdit = editingIdx !== null;');
         lines.push('        VF_EDIT_INDEX = null;');
-        lines.push(`        vfShowToast(wasEdit ? "Registro actualizado en JsonStorage." : "${escapeJsString(c.actionMessage || 'Registro guardado en JsonStorage.')}", "success");`);
+        lines.push('        var usedProv = saveRes && saveRes.provider;');
+        lines.push(`        var okMsg = usedProv === "ftp" ? (wasEdit ? "Actualizado en respaldo FTP (" + VF_ENTITY + ".json)." : "Guardado en respaldo FTP (" + VF_ENTITY + ".json).") : (usedProv === "jsonbin" ? (wasEdit ? "Actualizado en respaldo JSONBin.io." : "Guardado en respaldo JSONBin.io.") : (wasEdit ? "Registro actualizado en JsonStorage." : "${escapeJsString(c.actionMessage || 'Registro guardado en JsonStorage.')}"));`);
+        lines.push('        vfShowToast(okMsg, "success");');
         lines.push('        vfLoadDataGrid("", false);');
         lines.push('        if (window.parent && window.parent !== window) { try { window.parent.postMessage({ type: "vf-record-saved", entity: VF_ENTITY }, "*"); } catch (e) {} }');
         lines.push('        setTimeout(function () { vfCloseForm(); }, 550);');

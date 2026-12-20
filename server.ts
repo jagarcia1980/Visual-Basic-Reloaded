@@ -5,7 +5,7 @@ import {Client as FtpClient} from 'basic-ftp';
 import dns from 'dns/promises';
 import net from 'net';
 import path from 'path';
-import {Readable} from 'stream';
+import {Readable, Writable} from 'stream';
 import {fileURLToPath} from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -472,6 +472,422 @@ async function createServer() {
         res.status(502).json({
           error: formatSafeFtpError(err, cfg.usedOverride),
         });
+      } finally {
+        client.close();
+      }
+    },
+  );
+
+  // JSONBin.io server-side fallback proxy (uses process.env.JSONBIN_API_KEY)
+  const JSONBIN_API_BASE = 'https://api.jsonbin.io/v3/b';
+  const SAFE_BIN_ID_RE = /^[a-fA-F0-9]{24}$/;
+
+  const cleanSecretKey = (raw: unknown): string => {
+    if (typeof raw !== 'string') return '';
+    let trimmed = raw.trim();
+    if (
+      (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    ) {
+      trimmed = trimmed.slice(1, -1).trim();
+    }
+    return trimmed;
+  };
+
+  const resolveJsonBinKey = (reqBodyKey: unknown): string => {
+    const bodyKey = cleanSecretKey(reqBodyKey);
+    if (bodyKey) return bodyKey;
+    return cleanSecretKey(process.env.JSONBIN_API_KEY);
+  };
+
+  const parseJsonBinError = async (upstream: globalThis.Response): Promise<string> => {
+    try {
+      const data = (await upstream.json()) as {message?: unknown; error?: unknown};
+      const raw =
+        typeof data?.message === 'string'
+          ? data.message
+          : typeof data?.error === 'string'
+            ? data.error
+            : '';
+      return raw.replace(/\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/g, '[redacted]').slice(0, 180);
+    } catch {
+      return '';
+    }
+  };
+
+  const fetchJsonBinWithKey = async (
+    url: string,
+    init: {method: 'GET' | 'POST' | 'PUT'; body?: string; extraHeaders?: Record<string, string>},
+    apiKey: string,
+  ): Promise<globalThis.Response> => {
+    const attempt = async (headerName: 'X-Master-Key' | 'X-Access-Key') => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        return await fetch(url, {
+          method: init.method,
+          headers: {
+            'Content-Type': 'application/json',
+            [headerName]: apiKey,
+            ...(init.extraHeaders || {}),
+          },
+          body: init.body,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const first = await attempt('X-Master-Key');
+    if (first.status === 401 || first.status === 403) {
+      const second = await attempt('X-Access-Key');
+      if (second.ok || second.status !== 401) {
+        return second;
+      }
+      return first;
+    }
+    return first;
+  };
+
+  app.get('/api/storage/status', (_req: Request, res: Response) => {
+    const serverKey = cleanSecretKey(process.env.JSONBIN_API_KEY);
+    const ftpCfg = getFtpConfig();
+    res.json({
+      jsonbinConfigured: Boolean(serverKey),
+      jsonbinKeyLooksValid: /^\$2[aby]\$\d{2}\$/.test(serverKey) && serverKey.length >= 50,
+      ftpConfigured: ftpCfg.configured,
+    });
+  });
+
+  app.post(
+    '/api/storage/jsonbin/read',
+    express.json({limit: '1mb'}),
+    async (req: Request, res: Response) => {
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({error: 'Solicitud no autorizada.'});
+        return;
+      }
+
+      const body = (req.body || {}) as {binId?: unknown; apiKey?: unknown};
+      const binId = typeof body.binId === 'string' ? body.binId.trim() : '';
+      if (!SAFE_BIN_ID_RE.test(binId)) {
+        res.status(400).json({error: 'El identificador de bin de JSONBin.io no es válido.'});
+        return;
+      }
+
+      const apiKey = resolveJsonBinKey(body.apiKey);
+      if (!apiKey) {
+        res.status(503).json({
+          error: 'Falta configurar JSONBIN_API_KEY en Settings → Secrets.',
+          missingConfig: true,
+        });
+        return;
+      }
+
+      try {
+        const upstream = await fetchJsonBinWithKey(
+          `${JSONBIN_API_BASE}/${binId}/latest`,
+          {method: 'GET', extraHeaders: {'X-Bin-Meta': 'false'}},
+          apiKey,
+        );
+
+        if (!upstream.ok) {
+          const detail = await parseJsonBinError(upstream);
+          res.status(upstream.status === 401 || upstream.status === 403 ? 401 : 502).json({
+            error:
+              upstream.status === 401 || upstream.status === 403
+                ? `API key de JSONBin.io rechazada${detail ? `: ${detail}` : '. Revisa JSONBIN_API_KEY.'}`
+                : `JSONBin.io respondió con error HTTP ${upstream.status}${detail ? `: ${detail}` : '.'}`,
+          });
+          return;
+        }
+
+        const payload = (await upstream.json()) as {record?: unknown; records?: unknown} | unknown[];
+        const rawRecord =
+          payload && !Array.isArray(payload) && 'record' in payload ? payload.record : payload;
+        const records = Array.isArray((rawRecord as {records?: unknown})?.records)
+          ? (rawRecord as {records: unknown[]}).records
+          : Array.isArray(rawRecord)
+            ? rawRecord
+            : [];
+
+        res.json({ok: true, binId, uri: `${JSONBIN_API_BASE}/${binId}`, records});
+      } catch (err) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        res.status(502).json({
+          error: isAbort
+            ? 'Tiempo agotado al conectar con JSONBin.io.'
+            : 'No se pudo conectar con JSONBin.io.',
+        });
+      }
+    },
+  );
+
+  app.post(
+    '/api/storage/jsonbin/write',
+    express.json({limit: '5mb'}),
+    async (req: Request, res: Response) => {
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({error: 'Solicitud no autorizada.'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        entity?: unknown;
+        records?: unknown;
+        binId?: unknown;
+        apiKey?: unknown;
+      };
+      const entityRaw = typeof body.entity === 'string' ? body.entity.trim() : 'Datos';
+      const entity = entityRaw.replace(/[^\w\s-]/g, '_').slice(0, 60) || 'Datos';
+      if (!Array.isArray(body.records)) {
+        res.status(400).json({error: 'El listado de registros debe ser un array válido.'});
+        return;
+      }
+
+      const rawBinId = typeof body.binId === 'string' ? body.binId.trim() : '';
+      if (rawBinId && !SAFE_BIN_ID_RE.test(rawBinId)) {
+        res.status(400).json({error: 'El identificador de bin de JSONBin.io no es válido.'});
+        return;
+      }
+
+      const apiKey = resolveJsonBinKey(body.apiKey);
+      if (!apiKey) {
+        res.status(503).json({
+          error: 'Falta configurar JSONBIN_API_KEY en Settings → Secrets.',
+          missingConfig: true,
+        });
+        return;
+      }
+
+      const payloadBody = JSON.stringify({
+        entity: entityRaw.slice(0, 64) || 'Datos',
+        updatedAt: new Date().toISOString(),
+        records: body.records,
+      });
+
+      try {
+        const url = rawBinId ? `${JSONBIN_API_BASE}/${rawBinId}` : JSONBIN_API_BASE;
+        const upstream = await fetchJsonBinWithKey(
+          url,
+          {
+            method: rawBinId ? 'PUT' : 'POST',
+            body: payloadBody,
+            extraHeaders: rawBinId ? undefined : {'X-Bin-Name': entity, 'X-Bin-Private': 'true'},
+          },
+          apiKey,
+        );
+
+        if (!upstream.ok) {
+          const detail = await parseJsonBinError(upstream);
+          res.status(upstream.status === 401 || upstream.status === 403 ? 401 : 502).json({
+            error:
+              upstream.status === 401 || upstream.status === 403
+                ? `API key de JSONBin.io rechazada${detail ? `: ${detail}` : '. Revisa JSONBIN_API_KEY.'}`
+                : `JSONBin.io respondió con error HTTP ${upstream.status}${detail ? `: ${detail}` : '.'}`,
+          });
+          return;
+        }
+
+        const data = (await upstream.json()) as {metadata?: {id?: string}};
+        const nextId = rawBinId || data?.metadata?.id || '';
+        if (!nextId) {
+          res.status(502).json({error: 'JSONBin.io no devolvió un identificador de bin válido.'});
+          return;
+        }
+
+        res.json({
+          ok: true,
+          binId: nextId,
+          uri: `${JSONBIN_API_BASE}/${nextId}`,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch (err) {
+        const isAbort = err instanceof Error && err.name === 'AbortError';
+        res.status(502).json({
+          error: isAbort
+            ? 'Tiempo agotado al conectar con JSONBin.io.'
+            : 'No se pudo conectar con JSONBin.io.',
+        });
+      }
+    },
+  );
+
+  // Tertiary fallback storage: flat <entity>.json files in the FTP root directory
+  const MAX_JSON_STORAGE_BYTES = 5 * 1024 * 1024;
+  const SAFE_ENTITY_BASENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+
+  const sanitizeEntityJsonFilename = (rawEntity: unknown): string | null => {
+    if (typeof rawEntity !== 'string') return null;
+    const cleaned = rawEntity
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64);
+    if (!cleaned || !SAFE_ENTITY_BASENAME_RE.test(cleaned)) return null;
+    return `${cleaned}.json`;
+  };
+
+  const downloadFtpBuffer = async (
+    client: FtpClient,
+    filename: string,
+    maxBytes: number,
+  ): Promise<Buffer> => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const collector = new Writable({
+      write(chunk: Buffer | string, _enc, cb) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.byteLength;
+        if (total > maxBytes) {
+          cb(new Error('JSON_TOO_LARGE'));
+          return;
+        }
+        chunks.push(buf);
+        cb();
+      },
+    });
+    await client.downloadTo(collector, filename);
+    return Buffer.concat(chunks);
+  };
+
+  app.post(
+    '/api/storage/ftp/read',
+    express.json({limit: '1mb'}),
+    async (req: Request, res: Response) => {
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({error: 'Solicitud no autorizada.'});
+        return;
+      }
+
+      const body = (req.body || {}) as {entity?: unknown; ftpOverride?: unknown};
+      const filename = sanitizeEntityJsonFilename(body.entity);
+      if (!filename) {
+        res.status(400).json({error: 'Nombre de entidad inválido para archivo JSON.'});
+        return;
+      }
+
+      const resolved = await resolvePublishFtpConfig(body.ftpOverride);
+      if (!resolved.ok) {
+        res.status(resolved.status).json({
+          error: resolved.error,
+          ...(resolved.missingConfig ? {missingConfig: true, missingVars: resolved.missingVars} : {}),
+        });
+        return;
+      }
+      const cfg = resolved.cfg;
+      const publicUrl = `${cfg.baseUrl}${encodeURIComponent(filename)}`;
+
+      const client = new FtpClient(12000);
+      client.ftp.verbose = false;
+      try {
+        await client.access({
+          host: cfg.host,
+          port: cfg.port,
+          user: cfg.user,
+          password: cfg.password,
+          secure: cfg.secure,
+        });
+        const buf = await downloadFtpBuffer(client, filename, MAX_JSON_STORAGE_BYTES);
+        const parsed = JSON.parse(buf.toString('utf8')) as {records?: unknown} | unknown[];
+        const records = Array.isArray((parsed as {records?: unknown})?.records)
+          ? (parsed as {records: unknown[]}).records
+          : Array.isArray(parsed)
+            ? parsed
+            : [];
+        res.json({ok: true, exists: true, filename, url: publicUrl, records});
+      } catch (err) {
+        const code = (err as {code?: string | number})?.code;
+        const msg = err instanceof Error ? err.message : '';
+        if (msg === 'JSON_TOO_LARGE') {
+          res.status(413).json({error: 'El archivo JSON en el FTP supera el límite de 5 MB.'});
+          return;
+        }
+        if (code === 550 || /no such file|not found|cannot open|doesn'?t exist/i.test(msg)) {
+          res.json({ok: true, exists: false, filename, url: publicUrl, records: []});
+          return;
+        }
+        if (err instanceof SyntaxError) {
+          res.status(502).json({error: `El archivo ${filename} en el FTP no contiene un JSON válido.`});
+          return;
+        }
+        res.status(502).json({error: formatSafeFtpError(err, cfg.usedOverride)});
+      } finally {
+        client.close();
+      }
+    },
+  );
+
+  app.post(
+    '/api/storage/ftp/write',
+    express.json({limit: '5mb'}),
+    async (req: Request, res: Response) => {
+      if (!isSameOriginOrCustomHeader(req)) {
+        res.status(403).json({error: 'Solicitud no autorizada.'});
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        entity?: unknown;
+        records?: unknown;
+        ftpOverride?: unknown;
+      };
+      const filename = sanitizeEntityJsonFilename(body.entity);
+      if (!filename) {
+        res.status(400).json({error: 'Nombre de entidad inválido para archivo JSON.'});
+        return;
+      }
+      if (!Array.isArray(body.records)) {
+        res.status(400).json({error: 'El listado de registros debe ser un array válido.'});
+        return;
+      }
+
+      const resolved = await resolvePublishFtpConfig(body.ftpOverride);
+      if (!resolved.ok) {
+        res.status(resolved.status).json({
+          error: resolved.error,
+          ...(resolved.missingConfig ? {missingConfig: true, missingVars: resolved.missingVars} : {}),
+        });
+        return;
+      }
+      const cfg = resolved.cfg;
+      const updatedAt = new Date().toISOString();
+      const payloadBuf = Buffer.from(
+        JSON.stringify(
+          {
+            entity: typeof body.entity === 'string' ? body.entity.trim().slice(0, 64) : filename.slice(0, -5),
+            updatedAt,
+            records: body.records,
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+      if (payloadBuf.byteLength > MAX_JSON_STORAGE_BYTES) {
+        res.status(413).json({error: 'Los datos superan el tamaño máximo permitido (5 MB).'});
+        return;
+      }
+
+      const client = new FtpClient(12000);
+      client.ftp.verbose = false;
+      try {
+        await client.access({
+          host: cfg.host,
+          port: cfg.port,
+          user: cfg.user,
+          password: cfg.password,
+          secure: cfg.secure,
+        });
+        // Upload directly to the FTP root directory (base directory upon login)
+        await client.uploadFrom(Readable.from(payloadBuf), filename);
+        const publicUrl = `${cfg.baseUrl}${encodeURIComponent(filename)}`;
+        res.json({ok: true, filename, url: publicUrl, updatedAt});
+      } catch (err) {
+        res.status(502).json({error: formatSafeFtpError(err, cfg.usedOverride)});
       } finally {
         client.close();
       }

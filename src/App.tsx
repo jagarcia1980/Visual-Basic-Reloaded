@@ -407,6 +407,7 @@ export default function App() {
     setDoc((prev) => {
       if (prev.storage.collections[entity]?.uri === uri) return prev;
       const parts = uri.split('/').filter(Boolean);
+      const existing = prev.storage.collections[entity];
       return {
         ...prev,
         storage: {
@@ -414,9 +415,11 @@ export default function App() {
           collections: {
             ...prev.storage.collections,
             [entity]: {
+              ...existing,
               uri,
               userId: parts.length >= 2 ? parts[parts.length - 2] : undefined,
               itemId: parts.length >= 1 ? parts[parts.length - 1] : undefined,
+              lastProvider: 'jsonstorage',
               updatedAt: new Date().toISOString(),
             },
           },
@@ -424,6 +427,72 @@ export default function App() {
       };
     });
   }, []);
+
+  const handleSaveStorageFallback = useCallback(
+    (entity: string, fallbackBinId: string, fallbackUri: string) => {
+      setDoc((prev) => {
+        const existing = prev.storage.collections[entity];
+        if (
+          existing?.fallbackBinId === fallbackBinId &&
+          existing?.fallbackUri === fallbackUri &&
+          existing?.lastProvider === 'jsonbin'
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          storage: {
+            ...prev.storage,
+            collections: {
+              ...prev.storage.collections,
+              [entity]: {
+                ...existing,
+                uri: existing?.uri || '',
+                fallbackBinId,
+                fallbackUri,
+                lastProvider: 'jsonbin',
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const handleSaveStorageFtp = useCallback(
+    (entity: string, ftpFile: string, ftpUrl: string) => {
+      setDoc((prev) => {
+        const existing = prev.storage.collections[entity];
+        if (
+          existing?.ftpFile === ftpFile &&
+          existing?.ftpUrl === ftpUrl &&
+          existing?.lastProvider === 'ftp'
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          storage: {
+            ...prev.storage,
+            collections: {
+              ...prev.storage.collections,
+              [entity]: {
+                ...existing,
+                uri: existing?.uri || '',
+                ftpFile,
+                ftpUrl: ftpUrl || undefined,
+                lastProvider: 'ftp',
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          },
+        };
+      });
+    },
+    [],
+  );
 
   const handleUpdateControl = useCallback(
     (id: string, patch: Partial<ControlItem>) => {
@@ -883,6 +952,7 @@ export default function App() {
               form={activeEntry.form}
               libraries={doc.libraries}
               storage={doc.storage}
+              ftpOverride={ftpOverride}
               assets={doc.assets || {}}
               controls={activeEntry.controls}
               selectedIds={selectedIds}
@@ -911,8 +981,11 @@ export default function App() {
         {viewMode === 'preview' && (
           <PreviewPane
             doc={doc}
+            ftpOverride={ftpOverride}
             onSelectForm={handleSelectForm}
             onSaveStorageUri={handleSaveStorageUri}
+            onSaveStorageFallback={handleSaveStorageFallback}
+            onSaveStorageFtp={handleSaveStorageFtp}
           />
         )}
 
