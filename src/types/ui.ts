@@ -188,7 +188,7 @@ export interface UiDocument {
   forms: FormEntry[];
 }
 
-export type IdeViewMode = 'design' | 'preview' | 'ui-code' | 'html-code';
+export type IdeViewMode = 'design' | 'preview' | 'ui-code' | 'html-code' | 'tutorial';
 export type PropertySortMode = 'category' | 'alpha';
 
 export interface ToastMessage {

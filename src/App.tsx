@@ -5,11 +5,12 @@ import {HtmlBlockEditorModal} from './components/HtmlBlockEditorModal';
 import {HtmlSplitPane} from './components/HtmlSplitPane';
 import {PreviewPane} from './components/PreviewPane';
 import {PropertiesPanel} from './components/PropertiesPanel';
-import {PublishModal} from './components/PublishModal';
+import {FtpSessionOverride, PublishModal} from './components/PublishModal';
 import {TemplatesModal, TemplatesModalMode} from './components/TemplatesModal';
 import {ToastStack} from './components/Toast';
 import {Toolbox} from './components/Toolbox';
 import {Toolbar} from './components/Toolbar';
+import {TutorialPane} from './components/TutorialPane';
 import {
   VARIANT_COLORS,
   createDefaultControl,
@@ -94,6 +95,7 @@ export default function App() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [templatesMode, setTemplatesMode] = useState<TemplatesModalMode>('add-form');
   const [publishOpen, setPublishOpen] = useState(false);
+  const [ftpOverride, setFtpOverride] = useState<FtpSessionOverride | null>(null);
   const [editingHtmlBlockId, setEditingHtmlBlockId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -171,6 +173,23 @@ export default function App() {
     setViewMode('design');
     pushToast('success', `Nuevo proyecto «${freshDoc.projectName}» creado.`);
   }, [commitDoc, pushToast]);
+
+  const handleLoadTutorialExample = useCallback(
+    (openPreview = false) => {
+      const preset = TEMPLATES.find((t) => t.id === 'contador-jquery');
+      if (!preset) return;
+      const exampleDoc = preset.create();
+      commitDoc(() => exampleDoc);
+      setSelectedIds([]);
+      setActiveTool('select');
+      setViewMode(openPreview ? 'preview' : 'design');
+      pushToast(
+        'success',
+        `Ejemplo «${preset.title}» cargado como proyecto nuevo.`,
+      );
+    },
+    [commitDoc, pushToast],
+  );
 
   const handleCreateBlankWindow = useCallback(() => {
     commitDoc((prev) => {
@@ -924,6 +943,14 @@ export default function App() {
             }}
           />
         )}
+
+        {viewMode === 'tutorial' && (
+          <TutorialPane
+            onGoDesign={() => setViewMode('design')}
+            onStartNewProject={handleNewProject}
+            onLoadExample={handleLoadTutorialExample}
+          />
+        )}
       </main>
 
       <TemplatesModal
@@ -938,6 +965,8 @@ export default function App() {
       <PublishModal
         open={publishOpen}
         doc={doc}
+        ftpOverride={ftpOverride}
+        onChangeFtpOverride={setFtpOverride}
         onClose={() => setPublishOpen(false)}
         onPublished={(_url, folder, count) => {
           pushToast(

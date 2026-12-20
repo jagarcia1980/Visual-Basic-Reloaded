@@ -5,6 +5,7 @@ import {
   AlignLeft,
   AlignRight,
   AlignStartVertical,
+  BookOpen,
   Copy,
   FileCode2,
   FilePlus2,
@@ -137,10 +138,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       {/* Compact classic IDE action bar */}
       <div className="h-9 px-3 bg-slate-100 border-b border-slate-300 flex items-center gap-1 overflow-x-auto ide-scroll">
-        <button type="button" onClick={onNewFromTemplate} className={toolBtn}>
-          <LayoutTemplate className="w-3.5 h-3.5 text-slate-600" />
-          <span>Plantillas</span>
-        </button>
         <button
           type="button"
           onClick={onNewProject}
@@ -157,6 +154,23 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <button type="button" onClick={onSaveUi} className={toolBtn}>
           <Save className="w-3.5 h-3.5 text-slate-600" />
           <span>Guardar .ui</span>
+        </button>
+        <button type="button" onClick={onNewFromTemplate} className={toolBtn}>
+          <LayoutTemplate className="w-3.5 h-3.5 text-slate-600" />
+          <span>Plantillas</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onChangeView(viewMode === 'tutorial' ? 'design' : 'tutorial')}
+          title="Abrir tutorial interactivo paso a paso: contador de clics con jQuery"
+          className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            viewMode === 'tutorial'
+              ? 'bg-blue-700 text-white hover:bg-blue-800'
+              : 'text-blue-800 hover:bg-blue-100'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>Tutorial</span>
         </button>
 
         <span className="h-4 w-px bg-slate-300 mx-1 shrink-0" aria-hidden="true" />

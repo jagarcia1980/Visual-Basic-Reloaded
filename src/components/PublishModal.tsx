@@ -8,6 +8,8 @@ import {
   FolderSync,
   Globe,
   Loader2,
+  Pencil,
+  RotateCcw,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -15,9 +17,20 @@ import {UiDocument} from '../types/ui';
 import {getFormHtmlFilename} from '../utils/entityInference';
 import {buildPublishPayload, sanitizeProjectFolder} from '../utils/zipExporter';
 
+export interface FtpSessionOverride {
+  host: string;
+  port: string;
+  user: string;
+  password: string;
+  baseUrl: string;
+  secure: 'false' | 'true' | 'implicit';
+}
+
 interface PublishModalProps {
   open: boolean;
   doc: UiDocument;
+  ftpOverride: FtpSessionOverride | null;
+  onChangeFtpOverride: (next: FtpSessionOverride | null) => void;
   onClose: () => void;
   onPublished?: (url: string, folder: string, count: number) => void;
 }
@@ -25,11 +38,20 @@ interface PublishModalProps {
 interface PublishStatus {
   configured: boolean;
   host: string;
+  port?: number;
+  secure?: boolean | 'implicit';
   baseUrl: string;
   missingVars: string[];
 }
 
+const DEFAULT_HOST = 'ftp.thanosweb.eu';
 const DEFAULT_BASE_URL = 'https://thanosweb.eu/ftp/';
+
+function secureToString(value: boolean | 'implicit' | undefined): 'false' | 'true' | 'implicit' {
+  if (value === 'implicit') return 'implicit';
+  if (value === true) return 'true';
+  return 'false';
+}
 
 function getSafeExternalUrl(raw: string): string | null {
   try {
@@ -46,6 +68,8 @@ function getSafeExternalUrl(raw: string): string | null {
 export const PublishModal: React.FC<PublishModalProps> = ({
   open,
   doc,
+  ftpOverride,
+  onChangeFtpOverride,
   onClose,
   onPublished,
 }) => {
@@ -68,12 +92,26 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Inline temporary session FTP connection editor state
+  const [editingFtp, setEditingFtp] = useState(false);
+  const [draftFtp, setDraftFtp] = useState<FtpSessionOverride>({
+    host: DEFAULT_HOST,
+    port: '21',
+    user: '',
+    password: '',
+    baseUrl: DEFAULT_BASE_URL,
+    secure: 'false',
+  });
+  const [ftpFormError, setFtpFormError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
     setMainFormId(defaultMainId);
     setErrorMsg(null);
     setResult(null);
     setCopied(false);
+    setEditingFtp(false);
+    setFtpFormError(null);
 
     let cancelled = false;
     setLoadingStatus(true);
@@ -96,14 +134,104 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
   if (!open) return null;
 
+  const defaultHost = status?.host || DEFAULT_HOST;
+  const defaultPort = String(status?.port || 21);
+  const defaultBaseUrl = status?.baseUrl || DEFAULT_BASE_URL;
+  const defaultSecure = secureToString(status?.secure);
+
+  const activeHost = ftpOverride?.host.trim() || defaultHost;
+  const activeBaseUrlRaw = ftpOverride?.baseUrl.trim() || defaultBaseUrl;
+  const activeBaseUrl = activeBaseUrlRaw.endsWith('/')
+    ? activeBaseUrlRaw
+    : `${activeBaseUrlRaw}/`;
+
+  const hasValidOverride = Boolean(
+    ftpOverride &&
+      ftpOverride.host.trim() &&
+      ((ftpOverride.user.trim() && ftpOverride.password) ||
+        (ftpOverride.host.trim().toLowerCase() === defaultHost.toLowerCase() &&
+          status?.configured)),
+  );
+  const canPublish = Boolean(status?.configured || hasValidOverride);
+
   const folderName = sanitizeProjectFolder(doc.projectName);
-  const baseUrl = (status?.baseUrl || DEFAULT_BASE_URL).endsWith('/')
-    ? status?.baseUrl || DEFAULT_BASE_URL
-    : `${status?.baseUrl || DEFAULT_BASE_URL}/`;
-  const previewUrl = `${baseUrl}${encodeURIComponent(folderName)}/index.html`;
+  const previewUrl = `${activeBaseUrl}${encodeURIComponent(folderName)}/index.html`;
   const assetCount = Object.keys(doc.assets || {}).length;
   const totalFiles = doc.forms.length + assetCount + 1;
   const selectedForm = doc.forms.find((f) => f.id === mainFormId) || doc.forms[0];
+
+  const handleToggleEditFtp = () => {
+    setFtpFormError(null);
+    if (!editingFtp) {
+      setDraftFtp(
+        ftpOverride
+          ? {...ftpOverride}
+          : {
+              host: defaultHost,
+              port: defaultPort,
+              user: '',
+              password: '',
+              baseUrl: defaultBaseUrl,
+              secure: defaultSecure,
+            },
+      );
+      setEditingFtp(true);
+    } else {
+      setEditingFtp(false);
+    }
+  };
+
+  const handleApplyDraftFtp = () => {
+    const host = draftFtp.host.trim();
+    const portNum = Number(draftFtp.port || '21');
+    const isDifferentHost = host.toLowerCase() !== defaultHost.toLowerCase();
+
+    if (!host) {
+      setFtpFormError('Indica la dirección o IP del servidor FTP.');
+      return;
+    }
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      setFtpFormError('El puerto debe estar entre 1 y 65535.');
+      return;
+    }
+    if (isDifferentHost && (!draftFtp.user.trim() || !draftFtp.password)) {
+      setFtpFormError('Al cambiar el servidor FTP, introduce también el usuario y la contraseña.');
+      return;
+    }
+    if (draftFtp.baseUrl.trim()) {
+      const safe = getSafeExternalUrl(draftFtp.baseUrl.trim());
+      if (!safe) {
+        setFtpFormError('La URL base pública debe comenzar por http:// o https://.');
+        return;
+      }
+    }
+
+    onChangeFtpOverride({
+      ...draftFtp,
+      host,
+      port: String(portNum),
+      user: draftFtp.user.trim(),
+      baseUrl: draftFtp.baseUrl.trim(),
+    });
+    setFtpFormError(null);
+    setErrorMsg(null);
+    setEditingFtp(false);
+  };
+
+  const handleResetFtpOverride = () => {
+    onChangeFtpOverride(null);
+    setDraftFtp({
+      host: defaultHost,
+      port: defaultPort,
+      user: '',
+      password: '',
+      baseUrl: defaultBaseUrl,
+      secure: defaultSecure,
+    });
+    setFtpFormError(null);
+    setErrorMsg(null);
+    setEditingFtp(false);
+  };
 
   const handlePublish = async () => {
     if (!selectedForm) return;
@@ -111,14 +239,28 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     setErrorMsg(null);
     setResult(null);
     try {
-      const payload = buildPublishPayload(doc, selectedForm.id);
+      const basePayload = buildPublishPayload(doc, selectedForm.id);
+      const body = ftpOverride
+        ? {
+            ...basePayload,
+            ftpOverride: {
+              host: ftpOverride.host,
+              port: Number(ftpOverride.port) || 21,
+              user: ftpOverride.user,
+              password: ftpOverride.password,
+              baseUrl: ftpOverride.baseUrl,
+              secure: ftpOverride.secure,
+            },
+          }
+        : basePayload;
+
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'VisualBasicReloaded',
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -134,7 +276,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
       const next = {
         url: data.url,
         folder: data.folder || folderName,
-        uploadedCount: data.uploadedCount ?? payload.files.length,
+        uploadedCount: data.uploadedCount ?? basePayload.files.length,
       };
       setResult(next);
       onPublished?.(next.url, next.folder, next.uploadedCount);
@@ -171,15 +313,34 @@ export const PublishModal: React.FC<PublishModalProps> = ({
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Globe className="w-4 h-4 text-emerald-400" />
-            <div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="min-w-0">
               <h2 id="publish-modal-title" className="text-sm font-semibold leading-tight">
                 Publicar proyecto por FTP
               </h2>
-              <p className="text-[11px] text-slate-300">
-                Servidor: {status?.host || 'ftp.thanosweb.eu'}
-              </p>
+              <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                <p className="text-[11px] text-slate-300 truncate max-w-[260px]">
+                  Servidor: <span className="font-mono text-white">{activeHost}</span>
+                </p>
+                {ftpOverride && (
+                  <span className="text-[10px] font-medium text-amber-300">(sesión temporal)</span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleEditFtp}
+                  disabled={publishing}
+                  title="Editar conexión FTP para esta sesión"
+                  aria-label="Editar conexión FTP para esta sesión"
+                  className={`p-1 rounded transition-colors disabled:opacity-40 ${
+                    editingFtp
+                      ? 'bg-emerald-500/25 text-emerald-300'
+                      : 'text-slate-300 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              </div>
             </div>
           </div>
           <button
@@ -187,7 +348,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
             onClick={onClose}
             disabled={publishing}
             aria-label="Cerrar"
-            className="p-1 rounded hover:bg-white/10 disabled:opacity-40 transition-colors"
+            className="p-1 rounded hover:bg-white/10 disabled:opacity-40 transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -195,7 +356,149 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-4">
-          {!loadingStatus && status && !status.configured && (
+          {editingFtp && (
+            <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-blue-950">
+                  Conexión FTP temporal (solo esta sesión)
+                </span>
+                {ftpOverride && (
+                  <button
+                    type="button"
+                    onClick={handleResetFtpOverride}
+                    className="text-[11px] font-medium text-blue-700 hover:text-blue-900 flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Restablecer</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs">
+                <div className="sm:col-span-9 space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Servidor / IP FTP
+                  </label>
+                  <input
+                    type="text"
+                    value={draftFtp.host}
+                    onChange={(e) => setDraftFtp((p) => ({...p, host: e.target.value}))}
+                    placeholder="ftp.ejemplo.com"
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">Puerto</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={draftFtp.port}
+                    onChange={(e) => setDraftFtp((p) => ({...p, port: e.target.value}))}
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-6 space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Usuario FTP
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={draftFtp.user}
+                    onChange={(e) => setDraftFtp((p) => ({...p, user: e.target.value}))}
+                    placeholder={
+                      draftFtp.host.trim().toLowerCase() === defaultHost.toLowerCase() &&
+                      status?.configured
+                        ? 'Dejar vacío para usar defecto'
+                        : 'usuario_ftp'
+                    }
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="sm:col-span-6 space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    Contraseña FTP
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={draftFtp.password}
+                    onChange={(e) => setDraftFtp((p) => ({...p, password: e.target.value}))}
+                    placeholder={
+                      draftFtp.host.trim().toLowerCase() === defaultHost.toLowerCase() &&
+                      status?.configured
+                        ? 'Dejar vacío para usar defecto'
+                        : '••••••••'
+                    }
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-8 space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">
+                    URL base pública (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={draftFtp.baseUrl}
+                    onChange={(e) => setDraftFtp((p) => ({...p, baseUrl: e.target.value}))}
+                    placeholder="https://tusitio.com/ftp/"
+                    className="w-full px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="sm:col-span-4 space-y-1">
+                  <label className="block text-[11px] font-medium text-slate-700">Seguridad</label>
+                  <select
+                    value={draftFtp.secure}
+                    onChange={(e) =>
+                      setDraftFtp((p) => ({
+                        ...p,
+                        secure: e.target.value as 'false' | 'true' | 'implicit',
+                      }))
+                    }
+                    className="w-full px-2 py-1.5 rounded border border-slate-300 bg-white text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="false">FTP normal</option>
+                    <option value="true">FTPS explícito</option>
+                    <option value="implicit">FTPS implícito</option>
+                  </select>
+                </div>
+              </div>
+
+              {ftpFormError && (
+                <p className="text-[11px] font-medium text-red-700">{ftpFormError}</p>
+              )}
+
+              <p className="text-[11px] text-blue-900/80 leading-relaxed">
+                Estos datos solo permanecen en memoria durante la sesión actual. Al cerrar o
+                recargar la aplicación volverán automáticamente los valores por defecto.
+              </p>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFtpFormError(null);
+                    setEditingFtp(false);
+                  }}
+                  className="px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyDraftFtp}
+                  className="px-3 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold"
+                >
+                  Usar en esta sesión
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!loadingStatus && status && !status.configured && !hasValidOverride && !editingFtp && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 flex gap-2.5">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -205,8 +508,8 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   <span className="font-mono font-semibold">
                     {status.missingVars.join(', ')}
                   </span>{' '}
-                  en <strong>Settings → Secrets</strong> antes de publicar (por seguridad no se
-                  almacenan en el código ni en el navegador).
+                  en <strong>Settings → Secrets</strong>, o pulsa el icono de lápiz arriba junto al
+                  servidor para usar credenciales temporales solo en esta sesión.
                 </p>
               </div>
             </div>
@@ -383,7 +686,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
             <button
               type="button"
               onClick={handlePublish}
-              disabled={publishing || !selectedForm || (status !== null && !status.configured)}
+              disabled={publishing || !selectedForm || (status !== null && !canPublish)}
               className="px-4 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
             >
               {publishing ? (

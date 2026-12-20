@@ -2,6 +2,8 @@ import 'dotenv/config';
 import express from 'express';
 import type {Request, Response, NextFunction} from 'express';
 import {Client as FtpClient} from 'basic-ftp';
+import dns from 'dns/promises';
+import net from 'net';
 import path from 'path';
 import {Readable} from 'stream';
 import {fileURLToPath} from 'url';
@@ -17,6 +19,7 @@ const DEFAULT_FTP_BASE_URL = 'https://thanosweb.eu/ftp/';
 
 const SAFE_FOLDER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/;
+const SAFE_HOSTNAME_RE = /^(?=.{1,253}$)(?!-)[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*$/;
 const ALLOWED_EXTENSIONS = new Set([
   '.html',
   '.htm',
@@ -45,6 +48,25 @@ interface PublishFilePayload {
 interface ValidatedFile {
   name: string;
   buffer: Buffer;
+}
+
+interface FtpOverridePayload {
+  host?: unknown;
+  port?: unknown;
+  user?: unknown;
+  password?: unknown;
+  secure?: unknown;
+  baseUrl?: unknown;
+}
+
+interface ResolvedFtpConfig {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  secure: boolean | 'implicit';
+  baseUrl: string;
+  usedOverride: boolean;
 }
 
 function getFtpConfig() {
@@ -77,6 +99,185 @@ function getFtpConfig() {
     baseUrl,
     missingVars,
     configured: missingVars.length === 0,
+  };
+}
+
+function isBlockedIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true; // unspecified, private, loopback
+  if (a === 169 && b === 254) return true; // link-local / cloud metadata
+  if (a === 172 && b >= 16 && b <= 31) return true; // private
+  if (a === 192 && b === 168) return true; // private
+  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+  if (a >= 224) return true; // multicast / reserved
+  return false;
+}
+
+function isBlockedIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase();
+  const ipType = net.isIP(ip);
+  if (ipType === 4) {
+    return isBlockedIpv4(ip);
+  }
+  if (ipType === 6) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // ULA fc00::/7
+    if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) {
+      return true; // link-local fe80::/10
+    }
+    if (ip.startsWith('ff')) return true; // multicast
+    const mappedPrefix = '::ffff:';
+    if (ip.startsWith(mappedPrefix)) {
+      const tail = ip.slice(mappedPrefix.length);
+      if (net.isIP(tail) === 4) return isBlockedIpv4(tail);
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+async function validateCustomHost(rawHost: string): Promise<{ok: true; host: string} | {ok: false; error: string}> {
+  const host = rawHost.trim();
+  if (!host) {
+    return {ok: false, error: 'Indica la dirección o IP del servidor FTP.'};
+  }
+  if (/^localhost$/i.test(host) || host.toLowerCase().endsWith('.localhost')) {
+    return {ok: false, error: 'No se permite conectar a servidores locales o privados.'};
+  }
+  if (net.isIP(host)) {
+    if (isBlockedIp(host)) {
+      return {ok: false, error: 'No se permite conectar a direcciones IP locales o privadas.'};
+    }
+    return {ok: true, host};
+  }
+  if (!SAFE_HOSTNAME_RE.test(host)) {
+    return {ok: false, error: 'La dirección del servidor FTP no es un nombre de host o IP válida.'};
+  }
+  try {
+    const records = await dns.lookup(host, {all: true, verbatim: true});
+    if (!records.length || records.some((r) => isBlockedIp(r.address))) {
+      return {ok: false, error: 'No se permite conectar a servidores locales o privados.'};
+    }
+  } catch {
+    return {ok: false, error: 'No se pudo resolver el servidor FTP indicado.'};
+  }
+  return {ok: true, host};
+}
+
+function parseSecureOption(raw: unknown, fallback: boolean | 'implicit'): boolean | 'implicit' {
+  if (raw === 'implicit') return 'implicit';
+  if (raw === true || raw === 'true' || raw === 'explicit') return true;
+  if (raw === false || raw === 'false') return false;
+  return fallback;
+}
+
+function validateBaseUrl(raw: unknown, fallback: string): {ok: true; baseUrl: string} | {ok: false; error: string} {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return {ok: true, baseUrl: fallback};
+  }
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return {ok: false, error: 'La URL base pública debe comenzar por http:// o https://.'};
+    }
+    const str = parsed.toString();
+    return {ok: true, baseUrl: str.endsWith('/') ? str : `${str}/`};
+  } catch {
+    return {ok: false, error: 'La URL base pública no tiene un formato válido.'};
+  }
+}
+
+async function resolvePublishFtpConfig(
+  rawOverride: unknown,
+): Promise<{ok: true; cfg: ResolvedFtpConfig} | {ok: false; status: number; error: string; missingConfig?: boolean; missingVars?: string[]}> {
+  const baseCfg = getFtpConfig();
+  if (!rawOverride || typeof rawOverride !== 'object') {
+    if (!baseCfg.configured) {
+      return {
+        ok: false,
+        status: 503,
+        error: `Faltan variables de servidor FTP: ${baseCfg.missingVars.join(', ')}. Configúralas en Settings → Secrets o introduce datos temporales de sesión.`,
+        missingConfig: true,
+        missingVars: baseCfg.missingVars,
+      };
+    }
+    return {
+      ok: true,
+      cfg: {
+        host: baseCfg.host,
+        port: baseCfg.port,
+        user: baseCfg.user,
+        password: baseCfg.password,
+        secure: baseCfg.secure,
+        baseUrl: baseCfg.baseUrl,
+        usedOverride: false,
+      },
+    };
+  }
+
+  const ov = rawOverride as FtpOverridePayload;
+  const rawHost = typeof ov.host === 'string' && ov.host.trim() ? ov.host.trim() : baseCfg.host;
+  const isDifferentHost = rawHost.toLowerCase() !== baseCfg.host.toLowerCase();
+
+  let host = rawHost;
+  if (isDifferentHost) {
+    const hostCheck = await validateCustomHost(rawHost);
+    if (!hostCheck.ok) {
+      return {ok: false, status: 400, error: hostCheck.error};
+    }
+    host = hostCheck.host;
+  }
+
+  const rawPort = ov.port === '' || ov.port === undefined || ov.port === null ? baseCfg.port : Number(ov.port);
+  if (!Number.isInteger(rawPort) || rawPort < 1 || rawPort > 65535) {
+    return {ok: false, status: 400, error: 'El puerto FTP debe ser un número entero entre 1 y 65535.'};
+  }
+
+  const ovUser = typeof ov.user === 'string' ? ov.user.trim() : '';
+  const ovPassword = typeof ov.password === 'string' ? ov.password : '';
+
+  // Never forward the server's default credentials to a different host
+  if (isDifferentHost && (!ovUser || !ovPassword)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Al cambiar el servidor FTP debes indicar también el usuario y la contraseña.',
+    };
+  }
+
+  const user = ovUser || baseCfg.user;
+  const password = ovPassword || baseCfg.password;
+  if (!user || !password) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Indica el usuario y la contraseña FTP para conectarte.',
+    };
+  }
+
+  const baseUrlCheck = validateBaseUrl(ov.baseUrl, isDifferentHost ? `https://${host}/` : baseCfg.baseUrl);
+  if (!baseUrlCheck.ok) {
+    return {ok: false, status: 400, error: baseUrlCheck.error};
+  }
+
+  const secure = parseSecureOption(ov.secure, baseCfg.secure);
+
+  return {
+    ok: true,
+    cfg: {
+      host,
+      port: rawPort,
+      user,
+      password,
+      secure,
+      baseUrl: baseUrlCheck.baseUrl,
+      usedOverride: true,
+    },
   };
 }
 
@@ -151,14 +352,18 @@ function validateFiles(rawFiles: unknown): {ok: true; files: ValidatedFile[]} | 
   return {ok: true, files: validated};
 }
 
-function formatSafeFtpError(err: unknown): string {
+function formatSafeFtpError(err: unknown, usedOverride: boolean): string {
   const code = (err as {code?: string | number})?.code;
   const msg = err instanceof Error ? err.message : '';
   if (code === 530 || /530|login|authentication/i.test(msg)) {
-    return 'Credenciales FTP rechazadas por el servidor. Verifica FTP_USER y FTP_PASSWORD en la configuración de secretos.';
+    return usedOverride
+      ? 'Credenciales FTP rechazadas por el servidor. Verifica el usuario y la contraseña introducidos.'
+      : 'Credenciales FTP rechazadas por el servidor. Verifica FTP_USER y FTP_PASSWORD en la configuración de secretos.';
   }
   if (code === 'ENOTFOUND' || /ENOTFOUND/i.test(msg)) {
-    return 'No se pudo resolver el servidor FTP. Verifica FTP_HOST.';
+    return usedOverride
+      ? 'No se pudo resolver el servidor FTP indicado. Revisa la dirección o IP.'
+      : 'No se pudo resolver el servidor FTP. Verifica FTP_HOST.';
   }
   if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || /timeout|timed out/i.test(msg)) {
     return 'No se pudo conectar al servidor FTP (tiempo agotado o conexión rechazada).';
@@ -178,6 +383,8 @@ async function createServer() {
     res.json({
       configured: cfg.configured,
       host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
       baseUrl: cfg.baseUrl,
       missingVars: cfg.missingVars,
     });
@@ -192,20 +399,21 @@ async function createServer() {
         return;
       }
 
-      const cfg = getFtpConfig();
-      if (!cfg.configured) {
-        res.status(503).json({
-          error: `Faltan variables de servidor FTP: ${cfg.missingVars.join(', ')}. Configúralas en Settings → Secrets.`,
-          missingConfig: true,
-          missingVars: cfg.missingVars,
-        });
-        return;
-      }
-
       const body = (req.body || {}) as {
         projectName?: unknown;
         files?: unknown;
+        ftpOverride?: unknown;
       };
+
+      const resolved = await resolvePublishFtpConfig(body.ftpOverride);
+      if (!resolved.ok) {
+        res.status(resolved.status).json({
+          error: resolved.error,
+          ...(resolved.missingConfig ? {missingConfig: true, missingVars: resolved.missingVars} : {}),
+        });
+        return;
+      }
+      const cfg = resolved.cfg;
 
       const folderName = validateFolderName(body.projectName);
       if (!folderName) {
@@ -262,7 +470,7 @@ async function createServer() {
         });
       } catch (err) {
         res.status(502).json({
-          error: formatSafeFtpError(err),
+          error: formatSafeFtpError(err, cfg.usedOverride),
         });
       } finally {
         client.close();

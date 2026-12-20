@@ -6,6 +6,7 @@ import {
   Bold,
   Braces,
   Code,
+  Gamepad2,
   Heading1,
   Heading2,
   Heading3,
@@ -19,6 +20,7 @@ import {
   PaintBucket,
   Palette,
   Pilcrow,
+  Play,
   Quote,
   Strikethrough,
   Table2,
@@ -41,7 +43,34 @@ interface HtmlBlockEditorModalProps {
   onSave: (html: string) => void;
 }
 
-type InsertPanel = 'none' | 'link' | 'image' | 'table' | 'color' | 'bgcolor';
+type InsertPanel = 'none' | 'link' | 'image' | 'table' | 'youtube' | 'makecode' | 'color' | 'bgcolor';
+
+const DEFAULT_YOUTUBE_ID = 'M66U_DuMCS8';
+const DEFAULT_MAKECODE_ID = 'S68637-12017-28225-10524';
+
+function extractYouTubeId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_YOUTUBE_ID;
+  const watchMatch = trimmed.match(/[?&]v=([a-zA-Z0-9_-]{6,20})/);
+  if (watchMatch) return watchMatch[1];
+  const shortMatch = trimmed.match(/youtu\.be\/([a-zA-Z0-9_-]{6,20})/);
+  if (shortMatch) return shortMatch[1];
+  const embedMatch = trimmed.match(/youtube\.com\/embed\/([a-zA-Z0-9_-]{6,20})/);
+  if (embedMatch) return embedMatch[1];
+  const shortsMatch = trimmed.match(/youtube\.com\/shorts\/([a-zA-Z0-9_-]{6,20})/);
+  if (shortsMatch) return shortsMatch[1];
+  if (/^[a-zA-Z0-9_-]{6,20}$/.test(trimmed)) return trimmed;
+  return DEFAULT_YOUTUBE_ID;
+}
+
+function extractMakeCodeId(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_MAKECODE_ID;
+  const urlMatch = trimmed.match(/[?&]id=([a-zA-Z0-9_-]{4,40})/);
+  if (urlMatch) return urlMatch[1];
+  if (/^[a-zA-Z0-9_-]{4,40}$/.test(trimmed)) return trimmed;
+  return DEFAULT_MAKECODE_ID;
+}
 
 interface ColorSwatch {
   name: string;
@@ -219,6 +248,12 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
   // CSS color picker dialog fields
   const [customColor, setCustomColor] = useState('#1d4ed8');
 
+  // YouTube embed dialog field
+  const [youtubeId, setYoutubeId] = useState('');
+
+  // MakeCode Arcade embed dialog field
+  const [makecodeId, setMakecodeId] = useState('');
+
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -342,14 +377,28 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
     });
   };
 
+  const handleInsertYouTube = () => {
+    const id = extractYouTubeId(youtubeId);
+    const snippet = `\n<div style="position:relative;width:100%;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:8px;">\n  <iframe style="position:absolute;top:0;left:0;width:100%;height:100%;border:0;" src="https://www.youtube.com/embed/${id}" title="Vídeo de YouTube" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>\n</div>\n`;
+    insertAtCursor(snippet);
+    setPanel('none');
+  };
+
+  const handleInsertMakeCode = () => {
+    const id = extractMakeCodeId(makecodeId);
+    const snippet = `\n<div style="position:relative;height:0;padding-bottom:117.6%;overflow:hidden;"><iframe style="position:absolute;top:0;left:0;width:100%;height:100%;" src="https://arcade.makecode.com/---run?id=${id}" allowfullscreen="allowfullscreen" sandbox="allow-popups allow-forms allow-scripts allow-same-origin" frameborder="0"></iframe></div>\n`;
+    insertAtCursor(snippet);
+    setPanel('none');
+  };
+
   const handleInsertJquery = () => {
-    const comment = '// Escribe aquí tu código jQuery';
+    const innerLine = '$("#lblHolaMundo").text("Esta vivo!");';
     const prefix = html.length === 0 ? '' : html.endsWith('\n\n') ? '' : html.endsWith('\n') ? '\n' : '\n\n';
-    const head = `${prefix}<script>\n  $(function () {\n    `;
-    const snippet = `${head}${comment}\n    \n  });\n</script>\n`;
+    const head = `${prefix}<script>\n  `;
+    const snippet = `${head}${innerLine}\n</script>\n`;
     const next = html + snippet;
     const selStart = html.length + head.length;
-    const selEnd = selStart + comment.length;
+    const selEnd = selStart + innerLine.length;
     setHtml(next);
     setPanel('none');
     requestAnimationFrame(() => {
@@ -518,6 +567,24 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
             <Table2 className="w-3.5 h-3.5" />
             <span>Tabla</span>
           </button>
+          <button
+            type="button"
+            title="Insertar vídeo embebido de YouTube"
+            onClick={() => setPanel((p) => (p === 'youtube' ? 'none' : 'youtube'))}
+            className={panel === 'youtube' ? tbBtnActive : tbBtn}
+          >
+            <Play className="w-3.5 h-3.5 text-red-600 fill-red-600" />
+            <span>YouTube</span>
+          </button>
+          <button
+            type="button"
+            title="Insertar juego de MakeCode Arcade"
+            onClick={() => setPanel((p) => (p === 'makecode' ? 'none' : 'makecode'))}
+            className={panel === 'makecode' ? tbBtnActive : tbBtn}
+          >
+            <Gamepad2 className="w-3.5 h-3.5 text-violet-600" />
+            <span>MakeCode</span>
+          </button>
 
           <span className="w-px h-5 bg-slate-300 mx-1" />
 
@@ -553,7 +620,7 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
           </button>
           <button
             type="button"
-            title="Insertar bloque <script> con $(function() { ... }) al final para código jQuery"
+            title='Insertar bloque <script> con $("#lblHolaMundo").text("Esta vivo!"); al final'
             onClick={handleInsertJquery}
             className={tbBtn}
           >
@@ -683,6 +750,58 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
               className="px-3 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded text-xs font-semibold"
             >
               Insertar tabla ({tblRows}×{tblCols})
+            </button>
+          </div>
+        )}
+
+        {panel === 'youtube' && (
+          <div className="px-4 py-2.5 bg-red-50/70 border-b border-red-200 flex items-end gap-3 flex-wrap shrink-0 text-xs">
+            <label className="flex flex-col gap-1 min-w-[240px] flex-1">
+              <span className="text-[11px] font-semibold text-slate-700">
+                ID o enlace de YouTube (si lo dejas vacío se usará{' '}
+                <code className="font-mono text-red-700">{DEFAULT_YOUTUBE_ID}</code>)
+              </span>
+              <input
+                type="text"
+                value={youtubeId}
+                onChange={(e) => setYoutubeId(e.target.value)}
+                placeholder={`${DEFAULT_YOUTUBE_ID} o https://www.youtube.com/watch?v=...`}
+                className="px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px] outline-none focus:border-red-600"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleInsertYouTube}
+              className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Play className="w-3 h-3 fill-white" />
+              <span>Insertar vídeo</span>
+            </button>
+          </div>
+        )}
+
+        {panel === 'makecode' && (
+          <div className="px-4 py-2.5 bg-violet-50/70 border-b border-violet-200 flex items-end gap-3 flex-wrap shrink-0 text-xs">
+            <label className="flex flex-col gap-1 min-w-[240px] flex-1">
+              <span className="text-[11px] font-semibold text-slate-700">
+                ID o enlace del proyecto MakeCode Arcade (si lo dejas vacío se usará{' '}
+                <code className="font-mono text-violet-700">{DEFAULT_MAKECODE_ID}</code>)
+              </span>
+              <input
+                type="text"
+                value={makecodeId}
+                onChange={(e) => setMakecodeId(e.target.value)}
+                placeholder={`${DEFAULT_MAKECODE_ID} o https://arcade.makecode.com/---run?id=...`}
+                className="px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px] outline-none focus:border-violet-600"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleInsertMakeCode}
+              className="px-3 py-1 bg-violet-600 hover:bg-violet-700 text-white rounded text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span>Insertar juego</span>
             </button>
           </div>
         )}
