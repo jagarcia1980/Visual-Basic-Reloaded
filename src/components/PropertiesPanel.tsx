@@ -833,7 +833,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           ctl.type === 'AgeInput' ||
           ctl.type === 'TextArea'
             ? 'Text (valor)'
-            : 'Caption / Text',
+            : ctl.type === 'Product'
+              ? 'Título producto'
+              : 'Caption / Text',
         category: 'Contenido',
         render: () => (
           <input
@@ -927,6 +929,177 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           />
         ),
       });
+    }
+
+    if (ctl.type === 'Product') {
+      rows.push(
+        {
+          key: 'subText',
+          label: 'Categoría / Subt.',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.subText || ''}
+              onChange={(e) => update({subText: e.target.value})}
+              className={inputCls}
+            />
+          ),
+        },
+        {
+          key: 'src',
+          label: 'Imagen / URL',
+          category: 'Contenido',
+          render: () => (
+            <ImageFieldCell
+              value={ctl.src || ''}
+              placeholder="https://thanosweb.eu/recursos/producto.webp"
+              onChange={(v) => update({src: v})}
+              onUpload={onAddAsset}
+            />
+          ),
+        },
+        {
+          key: 'alt',
+          label: 'Texto alt',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.alt || ''}
+              onChange={(e) => update({alt: e.target.value})}
+              className={inputCls}
+            />
+          ),
+        },
+        {
+          key: 'productImageId',
+          label: 'ID imagen',
+          category: 'Identidad',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.productImageId ?? 'prod_img'}
+              placeholder="prod_img"
+              onChange={(e) => update({productImageId: e.target.value.replace(/\s+/g, '')})}
+              className={`${inputCls} font-mono`}
+            />
+          ),
+        },
+        {
+          key: 'productDescription',
+          label: 'Descripción',
+          category: 'Contenido',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.productDescription ?? ''}
+              onChange={(e) => update({productDescription: e.target.value})}
+              className={`${inputCls} resize-y py-1 leading-snug`}
+            />
+          ),
+        },
+        {
+          key: 'productItems',
+          label: 'Lista (1 por línea)',
+          category: 'Contenido',
+          render: () => (
+            <textarea
+              rows={3}
+              value={(ctl.items || []).join('\n')}
+              onChange={(e) =>
+                update({
+                  items: e.target.value
+                    .split('\n')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
+              }
+              className={`${inputCls} resize-y py-1 leading-snug`}
+            />
+          ),
+        },
+        {
+          key: 'productPrimaryBtn',
+          label: 'Botón principal',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.productPrimaryBtn ?? 'Añadir al Carrito'}
+              onChange={(e) => update({productPrimaryBtn: e.target.value})}
+              className={inputCls}
+            />
+          ),
+        },
+        {
+          key: 'productPrimaryBtnId',
+          label: 'ID botón principal',
+          category: 'Identidad',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.productPrimaryBtnId ?? 'add'}
+              placeholder="add"
+              onChange={(e) => update({productPrimaryBtnId: e.target.value.replace(/\s+/g, '')})}
+              className={`${inputCls} font-mono`}
+            />
+          ),
+        },
+        {
+          key: 'productDetailsBtn',
+          label: 'Botón detalles',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.productDetailsBtn ?? 'Ver Detalles'}
+              onChange={(e) => update({productDetailsBtn: e.target.value})}
+              className={inputCls}
+            />
+          ),
+        },
+        {
+          key: 'productDetailsBtnId',
+          label: 'ID botón detalles',
+          category: 'Identidad',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.productDetailsBtnId ?? 'info'}
+              placeholder="info"
+              onChange={(e) => update({productDetailsBtnId: e.target.value.replace(/\s+/g, '')})}
+              className={`${inputCls} font-mono`}
+            />
+          ),
+        },
+        {
+          key: 'productDetailsTitle',
+          label: 'Título detalles',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.productDetailsTitle ?? 'Detalles técnicos:'}
+              onChange={(e) => update({productDetailsTitle: e.target.value})}
+              className={inputCls}
+            />
+          ),
+        },
+        {
+          key: 'productDetailsText',
+          label: 'Detalles técnicos',
+          category: 'Contenido',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.productDetailsText ?? ''}
+              onChange={(e) => update({productDetailsText: e.target.value})}
+              className={`${inputCls} resize-y py-1 leading-snug`}
+            />
+          ),
+        },
+      );
     }
 
     if (

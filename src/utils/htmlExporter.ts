@@ -289,9 +289,12 @@ function renderControlHtml(
     ? ` data-vf-field="${escapeHtml(inferFieldName(ctl.name))}" data-vf-type="${escapeHtml(inferFieldType(ctl))}"`
     : '';
 
+  const isProduct = ctl.type === 'Product';
   const wrapStyle = isFlow
     ? `position:relative;width:100%;min-height:${ctl.height}px;opacity:${ctl.opacity};z-index:${ctl.zIndex};margin-bottom:14px;${hiddenStyle}`
-    : `position:absolute;left:${ctl.left}px;top:${ctl.top}px;width:${ctl.width}px;height:${ctl.height}px;opacity:${ctl.opacity};z-index:${ctl.zIndex};${hiddenStyle}`;
+    : isProduct
+      ? `position:absolute;left:${ctl.left}px;top:${ctl.top}px;width:${ctl.width}px;min-height:${ctl.height}px;display:flex;flex-direction:column;opacity:${ctl.opacity};z-index:${ctl.zIndex};${hiddenStyle}`
+      : `position:absolute;left:${ctl.left}px;top:${ctl.top}px;width:${ctl.width}px;height:${ctl.height}px;opacity:${ctl.opacity};z-index:${ctl.zIndex};${hiddenStyle}`;
 
   const iconHtml =
     useFa && ctl.iconClass ? `<i class="${escapeHtml(ctl.iconClass)}" aria-hidden="true"></i>` : '';
@@ -533,6 +536,61 @@ function renderControlHtml(
         )}</div>
       </div>`;
       break;
+
+    case 'Product': {
+      const resolvedSrc = resolveAssetSrc(
+        ctl.src || 'https://thanosweb.eu/recursos/producto.webp',
+        assets,
+        previewMode,
+      );
+      const imgId = safeId(ctl.productImageId ?? 'prod_img', 'prod_img');
+      const primaryBtnId = safeId(ctl.productPrimaryBtnId ?? 'add', 'add');
+      const detailsBtnId = safeId(ctl.productDetailsBtnId ?? 'info', 'info');
+      const specs = ctl.items ?? [
+        'Pantalla 14" OLED',
+        'Procesador Intel i7 de 12ª Gen',
+        '16GB RAM / 512GB SSD',
+      ];
+      const specItemsHtml = specs
+        .map((item) => `                        <li class="list-group-item">${escapeHtml(item)}</li>`)
+        .join('\n');
+      const detailsTitle = ctl.productDetailsTitle ?? 'Detalles técnicos:';
+      const detailsText =
+        ctl.productDetailsText ??
+        'Color: Gris espacial | SO: Windows 11 Pro | Peso: 1.2 kg | Batería: 10h';
+      const cardCustomStyle = [
+        'flex:1 0 auto',
+        ctl.backColor && ctl.backColor !== '#ffffff' ? `background:${ctl.backColor}` : '',
+        ctl.foreColor && ctl.foreColor !== '#0f172a' ? `color:${ctl.foreColor}` : '',
+        ctl.borderWidth !== 1 || (ctl.borderColor && ctl.borderColor !== '#dee2e6')
+          ? `border:${ctl.borderWidth}px solid ${ctl.borderColor}`
+          : '',
+        ctl.borderRadius !== 6 ? `border-radius:${ctl.borderRadius}px` : '',
+        shadow !== 'none' ? `box-shadow:${shadow}` : '',
+      ]
+        .filter(Boolean)
+        .join(';');
+      inner = `<div id="${id}" class="card h-100${customCls}" style="${cardCustomStyle};">
+                    ${resolvedSrc ? `<img id="${imgId}" src="${escapeHtml(safeHref(resolvedSrc))}" class="card-img-top" alt="${escapeHtml(ctl.alt || ctl.text)}" style="width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;display:block;">` : ''}
+                    <div class="card-body">
+                        <h5 class="card-title">${escapeHtml(ctl.text)}</h5>
+                        ${ctl.subText ? `<h6 class="card-subtitle mb-2 text-body-secondary">${escapeHtml(ctl.subText)}</h6>` : ''}
+                        <p class="card-text">${escapeHtml(
+                          ctl.productDescription ??
+                            'Ideal para profesionales, rendimiento excepcional y diseño ultra-ligero para máxima portabilidad.',
+                        )}</p>
+                    </div>
+                    ${specItemsHtml ? `<ul class="list-group list-group-flush">\n${specItemsHtml}\n                    </ul>` : ''}
+                    <div class="card-footer">
+                        <button id="${primaryBtnId}" class="btn btn-outline-primary">${escapeHtml(ctl.productPrimaryBtn ?? 'Añadir al Carrito')}</button>
+                        <button id="${detailsBtnId}" class="btn btn-info ms-2 btn-sm" data-action="toggle-details">${escapeHtml(ctl.productDetailsBtn ?? 'Ver Detalles')}</button>
+                    </div>
+                    <div class="p-3 bg-light" style="display: none;" data-details-content>
+                        <p class="small mb-0">${detailsTitle ? `<strong>${escapeHtml(detailsTitle)}</strong> ` : ''}${escapeHtml(detailsText)}</p>
+                    </div>
+                </div>`;
+      break;
+    }
 
     case 'Alert':
       inner = `<div id="${id}" role="alert" class="${
@@ -1709,6 +1767,17 @@ function vfFitResponsive() {
   // Auto-load bound DataGrids
   document.querySelectorAll("[data-vf-entity][data-vf-autoload='true']").forEach(function (wrap) {
     vfLoadDataGrid(wrap.id, false);
+  });
+
+  // Toggle technical details on Product cards
+  document.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest("[data-action='toggle-details']") : null;
+    if (!btn) return;
+    var card = btn.closest(".card");
+    if (!card) return;
+    var details = card.querySelector("[data-details-content]");
+    if (!details) return;
+    details.style.display = details.style.display === "none" ? "block" : "none";
   });
 
   // Refresh DataGrids when child floating window saves a record, close floating window, or load record to edit

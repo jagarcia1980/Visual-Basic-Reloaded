@@ -26,6 +26,7 @@ import {
   Table2,
   Underline,
   X,
+  Zap,
 } from 'lucide-react';
 
 import {LibraryConfig} from '../types/ui';
@@ -410,6 +411,13 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
     });
   };
 
+  const handleInsertEvent = () => {
+    const snippet =
+      "$('#miBoton').on('click', function() {\n         alert('¡Botón pulsado!'); \n    });\n\nemojiArrastrado = null;\n$('body).on('dragstart', '.emoji', function() {\n        emojiArrastrado = $(this);\n    });\n";
+    insertAtCursor(snippet, 0, snippet.length);
+    setPanel('none');
+  };
+
   const tbBtn =
     'h-7 px-2 rounded border border-transparent hover:border-slate-300 hover:bg-white text-slate-700 hover:text-slate-900 flex items-center justify-center gap-1 text-[11px] font-medium transition-colors shrink-0';
   const tbBtnActive =
@@ -626,6 +634,15 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
           >
             <span className="font-mono text-[11px] font-bold text-blue-700">$()</span>
             <span>jQuery</span>
+          </button>
+          <button
+            type="button"
+            title="Insertar manejador de evento jQuery de ejemplo en la posición del cursor"
+            onClick={handleInsertEvent}
+            className={tbBtn}
+          >
+            <Zap className="w-3.5 h-3.5 text-emerald-700" />
+            <span>evento</span>
           </button>
         </div>
 

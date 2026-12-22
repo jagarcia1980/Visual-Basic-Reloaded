@@ -205,6 +205,15 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     faIcon: 'fa-solid fa-window-maximize',
   },
   {
+    type: 'Product',
+    label: 'Producto',
+    prefix: 'prd',
+    category: 'Contenedores y datos',
+    defaultWidth: 320,
+    defaultHeight: 510,
+    faIcon: 'fa-solid fa-box-open',
+  },
+  {
     type: 'Alert',
     label: 'Aviso',
     prefix: 'alr',
@@ -778,6 +787,35 @@ export function createDefaultControl(
         shadow: 'sm',
         iconClass: 'fa-solid fa-chart-line',
         variant: 'primary',
+      };
+    case 'Product':
+      return {
+        ...base,
+        text: 'Laptop Ultrabook Pro',
+        subText: 'Portátiles',
+        src: 'https://thanosweb.eu/recursos/producto.webp',
+        alt: 'Laptop Ultrabook Pro',
+        productImageId: 'prod_img',
+        productDescription:
+          'Ideal para profesionales, rendimiento excepcional y diseño ultra-ligero para máxima portabilidad.',
+        items: [
+          'Pantalla 14" OLED',
+          'Procesador Intel i7 de 12ª Gen',
+          '16GB RAM / 512GB SSD',
+        ],
+        productPrimaryBtn: 'Añadir al Carrito',
+        productPrimaryBtnId: 'add',
+        productDetailsBtn: 'Ver Detalles',
+        productDetailsBtnId: 'info',
+        productDetailsTitle: 'Detalles técnicos:',
+        productDetailsText:
+          'Color: Gris espacial | SO: Windows 11 Pro | Peso: 1.2 kg | Batería: 10h',
+        backColor: '#ffffff',
+        foreColor: '#0f172a',
+        borderColor: '#dee2e6',
+        borderWidth: 1,
+        borderRadius: 6,
+        shadow: 'none',
       };
     case 'Alert':
       return {

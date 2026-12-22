@@ -19,6 +19,7 @@ export type ControlType =
   | 'Toggle'
   | 'Frame'
   | 'Card'
+  | 'Product'
   | 'Alert'
   | 'Badge'
   | 'ProgressBar'
@@ -181,6 +182,14 @@ export interface ControlItem {
   emailBody?: string;
   htmlContent?: string;
   customJs?: string;
+  productDescription?: string;
+  productImageId?: string;
+  productPrimaryBtn?: string;
+  productPrimaryBtnId?: string;
+  productDetailsBtn?: string;
+  productDetailsBtnId?: string;
+  productDetailsTitle?: string;
+  productDetailsText?: string;
 }
 
 export interface FormEntry {

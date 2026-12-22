@@ -483,6 +483,90 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
         </div>
       );
 
+    case 'Product': {
+      const resolvedSrc = resolveAssetSrc(control.src, assets, true);
+      const specs = control.items ?? [
+        'Pantalla 14" OLED',
+        'Procesador Intel i7 de 12ª Gen',
+        '16GB RAM / 512GB SSD',
+      ];
+      return (
+        <div
+          className="w-full h-full flex flex-col select-none overflow-hidden"
+          style={{
+            fontFamily: `'${control.fontFamily}', sans-serif`,
+            backgroundColor: control.backColor || '#ffffff',
+            color: control.foreColor || '#0f172a',
+            border: `${control.borderWidth || 1}px solid ${control.borderColor || '#dee2e6'}`,
+            borderRadius: `${control.borderRadius}px`,
+            boxShadow: shadow,
+          }}
+        >
+          {resolvedSrc ? (
+            <img
+              id={control.productImageId || 'prod_img'}
+              src={resolvedSrc}
+              alt={control.alt || control.text}
+              referrerPolicy="no-referrer"
+              draggable={false}
+              className="w-full object-cover bg-slate-100 block"
+              style={{
+                flex: '1 1 0%',
+                minHeight: '100px',
+                maxHeight: '55%',
+                width: '100%',
+              }}
+            />
+          ) : (
+            <div
+              className="w-full flex flex-col items-center justify-center gap-1 bg-slate-100 text-slate-400"
+              style={{flex: '1 1 0%', minHeight: '100px', maxHeight: '55%'}}
+            >
+              <i className="fa-regular fa-image text-2xl" aria-hidden="true" />
+              <span className="text-[11px]">Sin imagen</span>
+            </div>
+          )}
+          <div className="p-4 flex-1 min-h-0 overflow-hidden">
+            <h5
+              className="m-0 mb-1.5 font-semibold leading-tight truncate"
+              style={{fontSize: '18px', color: control.foreColor || '#0f172a'}}
+            >
+              {control.text}
+            </h5>
+            {control.subText && (
+              <h6 className="m-0 mb-2 text-[14px] font-medium text-slate-500 truncate">
+                {control.subText}
+              </h6>
+            )}
+            <p className="m-0 text-[13.5px] leading-snug text-slate-700 line-clamp-3">
+              {control.productDescription ??
+                'Ideal para profesionales, rendimiento excepcional y diseño ultra-ligero para máxima portabilidad.'}
+            </p>
+          </div>
+          {specs.length > 0 && (
+            <ul className="list-none m-0 p-0 border-t border-slate-200 divide-y divide-slate-200 shrink-0">
+              {specs.map((item, idx) => (
+                <li
+                  key={`${item}-${idx}`}
+                  className="px-4 py-2 text-[13.5px] text-slate-800 truncate"
+                >
+                  {item}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center flex-wrap gap-2 shrink-0">
+            <span className="inline-flex items-center justify-center px-3 py-1.5 text-[14px] font-normal text-[#0d6efd] border border-[#0d6efd] rounded bg-transparent whitespace-nowrap">
+              {control.productPrimaryBtn ?? 'Añadir al Carrito'}
+            </span>
+            <span className="inline-flex items-center justify-center px-2.5 py-1 text-[12.5px] font-normal text-black bg-[#0dcaf0] rounded whitespace-nowrap">
+              {control.productDetailsBtn ?? 'Ver Detalles'}
+            </span>
+          </div>
+        </div>
+      );
+    }
+
     case 'Alert':
       return (
         <div
