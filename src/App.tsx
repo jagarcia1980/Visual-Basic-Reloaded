@@ -580,29 +580,33 @@ export default function App() {
 
   const handleDuplicate = useCallback(() => {
     if (selectedIds.length === 0) return;
+    const curEntry = getActiveEntry(docRef.current);
+    const maxZ = curEntry.controls.reduce((m, c) => Math.max(m, c.zIndex), 0);
+    const running = [...curEntry.controls];
+    const added: ControlItem[] = [];
+    selectedIds.forEach((id, i) => {
+      const src = curEntry.controls.find((c) => c.id === id);
+      if (!src) return;
+      const copy: ControlItem = {
+        ...src,
+        id: `ctl_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        name: generateControlName(src.type, running),
+        left: src.left + 16,
+        top: src.top + 16,
+        zIndex: maxZ + i + 1,
+        locked: false,
+      };
+      running.push(copy);
+      added.push(copy);
+    });
+    if (added.length === 0) return;
     commitDoc((prev) =>
-      updateActiveEntry(prev, (entry) => {
-        const maxZ = entry.controls.reduce((m, c) => Math.max(m, c.zIndex), 0);
-        const added: ControlItem[] = [];
-        const running = [...entry.controls];
-        selectedIds.forEach((id, i) => {
-          const src = entry.controls.find((c) => c.id === id);
-          if (!src) return;
-          const copy: ControlItem = {
-            ...src,
-            id: `ctl_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-            name: generateControlName(src.type, running),
-            left: src.left + 16,
-            top: src.top + 16,
-            zIndex: maxZ + i + 1,
-          };
-          running.push(copy);
-          added.push(copy);
-        });
-        setSelectedIds(added.map((c) => c.id));
-        return {...entry, controls: [...entry.controls, ...added]};
-      }),
+      updateActiveEntry(prev, (entry) => ({
+        ...entry,
+        controls: [...entry.controls, ...added],
+      })),
     );
+    setSelectedIds(added.map((c) => c.id));
   }, [commitDoc, selectedIds]);
 
   const handleMoveZOrder = useCallback(
@@ -839,26 +843,29 @@ export default function App() {
       ) {
         e.preventDefault();
         const copied = clipboardRef.current;
+        const curEntry = getActiveEntry(docRef.current);
+        const maxZ = curEntry.controls.reduce((m, c) => Math.max(m, c.zIndex), 0);
+        const running = [...curEntry.controls];
+        const added = copied.map((src, i) => {
+          const c: ControlItem = {
+            ...src,
+            id: `ctl_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            name: generateControlName(src.type, running),
+            left: src.left + 16,
+            top: src.top + 16,
+            zIndex: maxZ + i + 1,
+            locked: false,
+          };
+          running.push(c);
+          return c;
+        });
         commitDoc((prev) =>
-          updateActiveEntry(prev, (entry) => {
-            const maxZ = entry.controls.reduce((m, c) => Math.max(m, c.zIndex), 0);
-            const running = [...entry.controls];
-            const added = copied.map((src, i) => {
-              const c: ControlItem = {
-                ...src,
-                id: `ctl_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-                name: generateControlName(src.type, running),
-                left: src.left + 16,
-                top: src.top + 16,
-                zIndex: maxZ + i + 1,
-              };
-              running.push(c);
-              return c;
-            });
-            setSelectedIds(added.map((c) => c.id));
-            return {...entry, controls: [...entry.controls, ...added]};
-          }),
+          updateActiveEntry(prev, (entry) => ({
+            ...entry,
+            controls: [...entry.controls, ...added],
+          })),
         );
+        setSelectedIds(added.map((c) => c.id));
         return;
       }
 
@@ -1009,6 +1016,8 @@ export default function App() {
               onMoveZOrder={handleMoveZOrder}
               onApplyVariantColors={handleApplyVariantColors}
               onEditHtmlBlock={(id) => setEditingHtmlBlockId(id)}
+              onDuplicateSelected={handleDuplicate}
+              onDeleteSelected={handleDeleteSelected}
             />
           </>
         )}

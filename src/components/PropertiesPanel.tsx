@@ -68,6 +68,8 @@ interface PropertiesPanelProps {
   onMoveZOrder: (id: string, direction: 'up' | 'down') => void;
   onApplyVariantColors: (id: string, variant: VariantStyle) => void;
   onEditHtmlBlock?: (id: string) => void;
+  onDuplicateSelected?: () => void;
+  onDeleteSelected?: () => void;
 }
 
 interface PropRow {
@@ -208,6 +210,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onMoveZOrder,
   onApplyVariantColors,
   onEditHtmlBlock,
+  onDuplicateSelected,
+  onDeleteSelected,
 }) => {
   const [explorerTab, setExplorerTab] = useState<'forms' | 'controls' | 'data' | 'cdn'>('forms');
   const [sortMode, setSortMode] = useState<PropertySortMode>('category');
@@ -1840,7 +1844,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       },
       {
         key: 'enabled',
-        label: 'Enabled',
+        label: 'Enabled (activo)',
         category: 'Comportamiento',
         render: () => (
           <select
@@ -1855,7 +1859,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       },
       {
         key: 'locked',
-        label: 'Bloqueado',
+        label: 'Bloqueado (diseño)',
         category: 'Comportamiento',
         render: () => (
           <select
@@ -2694,13 +2698,37 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
         <div className="flex-1 overflow-y-auto ide-scroll">
           {selectedIds.length > 1 ? (
-            <div className="p-4 text-xs text-slate-600">
-              <p className="font-semibold text-slate-800 mb-1">
-                {selectedIds.length} controles seleccionados
-              </p>
-              <p className="leading-relaxed">
-                Puedes arrastrarlos juntos o usar las herramientas de alineación. Selecciona un único control para editar sus propiedades.
-              </p>
+            <div className="p-4 text-xs text-slate-600 space-y-3">
+              <div>
+                <p className="font-semibold text-slate-800 mb-1">
+                  {selectedIds.length} controles seleccionados
+                </p>
+                <p className="leading-relaxed">
+                  Puedes arrastrarlos juntos, alinearlos o duplicarlos para crear copias con el mismo estilo.
+                </p>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {onDuplicateSelected && (
+                  <button
+                    type="button"
+                    onClick={onDuplicateSelected}
+                    className="w-full px-3 py-1.5 rounded bg-blue-700 hover:bg-blue-800 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Duplicar selección ({selectedIds.length})</span>
+                  </button>
+                )}
+                {onDeleteSelected && (
+                  <button
+                    type="button"
+                    onClick={onDeleteSelected}
+                    className="w-full px-3 py-1.5 rounded bg-white hover:bg-red-50 text-red-700 border border-red-200 font-medium flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar selección</span>
+                  </button>
+                )}
+              </div>
             </div>
           ) : sortMode === 'category' ? (
             groupedCategories.map((cat) => (

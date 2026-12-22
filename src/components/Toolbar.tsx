@@ -204,9 +204,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           disabled={selectedCount === 0}
           title="Duplicar selección (Ctrl+D)"
           aria-label="Duplicar"
-          className={iconBtn}
+          className="px-2 py-1 rounded text-xs font-medium text-slate-700 hover:bg-slate-200/80 disabled:opacity-35 disabled:hover:bg-transparent flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
         >
           <Copy className="w-3.5 h-3.5" />
+          <span>{selectedCount > 1 ? `Duplicar (${selectedCount})` : 'Duplicar'}</span>
         </button>
         <button
           type="button"

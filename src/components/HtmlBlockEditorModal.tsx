@@ -395,8 +395,8 @@ export const HtmlBlockEditorModal: React.FC<HtmlBlockEditorModalProps> = ({
   const handleInsertJquery = () => {
     const innerLine = '$("#lblHolaMundo").text("Esta vivo!");';
     const prefix = html.length === 0 ? '' : html.endsWith('\n\n') ? '' : html.endsWith('\n') ? '\n' : '\n\n';
-    const head = `${prefix}<script>\n  `;
-    const snippet = `${head}${innerLine}\n</script>\n`;
+    const head = `${prefix}<script>\n  $(function () {\n    `;
+    const snippet = `${head}${innerLine}\n  });\n</script>\n`;
     const next = html + snippet;
     const selStart = html.length + head.length;
     const selEnd = selStart + innerLine.length;

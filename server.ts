@@ -352,6 +352,85 @@ function validateFiles(rawFiles: unknown): {ok: true; files: ValidatedFile[]} | 
   return {ok: true, files: validated};
 }
 
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const ftpQueues = new Map<string, Promise<unknown>>();
+
+function runQueuedFtp<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = ftpQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  ftpQueues.set(
+    key,
+    next.finally(() => {
+      if (ftpQueues.get(key) === next) {
+        ftpQueues.delete(key);
+      }
+    }),
+  );
+  return next;
+}
+
+function isRetryableFtpError(err: unknown): boolean {
+  const code = (err as {code?: string | number})?.code;
+  const msg = err instanceof Error ? err.message : '';
+  if (code === 530 || code === 550 || code === 'ENOTFOUND') return false;
+  if (msg === 'JSON_TOO_LARGE' || err instanceof SyntaxError) return false;
+  if (
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ECONNRESET' ||
+    code === 'EPIPE' ||
+    code === 'EAI_AGAIN' ||
+    code === 421 ||
+    code === 425 ||
+    code === 426
+  ) {
+    return true;
+  }
+  return /timeout|timed out|fin packet|data socket|connection closed|econnreset|too many connections|421|425|426/i.test(
+    msg,
+  );
+}
+
+async function withFtpClient<T>(
+  cfg: {host: string; port: number; user: string; password: string; secure: boolean | 'implicit'},
+  timeoutMs: number,
+  maxAttempts: number,
+  task: (client: FtpClient) => Promise<T>,
+): Promise<T> {
+  const queueKey = `${cfg.host.toLowerCase()}:${cfg.port}:${cfg.user}`;
+  return runQueuedFtp(queueKey, async () => {
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const client = new FtpClient(timeoutMs);
+      client.ftp.verbose = false;
+      try {
+        await client.access({
+          host: cfg.host,
+          port: cfg.port,
+          user: cfg.user,
+          password: cfg.password,
+          secure: cfg.secure,
+        });
+        return await task(client);
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts && isRetryableFtpError(err)) {
+          const waitMs = attempt === 1 ? 800 : 1800;
+          await delay(waitMs);
+          continue;
+        }
+        throw err;
+      } finally {
+        client.close();
+        // Give shared FTP servers a brief moment to release the slot before the next queued request
+        await delay(120);
+      }
+    }
+    throw lastErr;
+  });
+}
+
 function formatSafeFtpError(err: unknown, usedOverride: boolean): string {
   const code = (err as {code?: string | number})?.code;
   const msg = err instanceof Error ? err.message : '';
@@ -365,8 +444,14 @@ function formatSafeFtpError(err: unknown, usedOverride: boolean): string {
       ? 'No se pudo resolver el servidor FTP indicado. Revisa la dirección o IP.'
       : 'No se pudo resolver el servidor FTP. Verifica FTP_HOST.';
   }
+  if (code === 421 || /421|too many connections/i.test(msg)) {
+    return 'El servidor FTP está ocupado o alcanzó el límite de conexiones simultáneas. Espera unos segundos e inténtalo de nuevo.';
+  }
+  if (code === 'ECONNRESET' || code === 'EPIPE' || /fin packet|connection closed|data socket|425|426/i.test(msg)) {
+    return 'El servidor FTP cerró la conexión inesperadamente tras varios intentos. Reinténtalo en unos segundos.';
+  }
   if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || /timeout|timed out/i.test(msg)) {
-    return 'No se pudo conectar al servidor FTP (tiempo agotado o conexión rechazada).';
+    return 'No se pudo conectar al servidor FTP tras varios reintentos (tiempo agotado o conexión rechazada).';
   }
   if (code === 550 || /permission|denied/i.test(msg)) {
     return 'Permiso denegado en el servidor FTP al crear o limpiar la carpeta del proyecto.';
@@ -430,36 +515,27 @@ async function createServer() {
         return;
       }
 
-      const client = new FtpClient(15000);
-      client.ftp.verbose = false;
-
       try {
-        await client.access({
-          host: cfg.host,
-          port: cfg.port,
-          user: cfg.user,
-          password: cfg.password,
-          secure: cfg.secure,
-        });
+        await withFtpClient(cfg, 25000, 3, async (client) => {
+          const baseDir = await client.pwd();
+          const listing = await client.list(baseDir);
+          const existing = listing.find((item) => item.name === folderName);
 
-        const baseDir = await client.pwd();
-        const listing = await client.list(baseDir);
-        const existing = listing.find((item) => item.name === folderName);
-
-        if (existing) {
-          if (existing.isDirectory) {
-            await client.removeDir(folderName);
-          } else {
-            await client.remove(folderName);
+          if (existing) {
+            if (existing.isDirectory) {
+              await client.removeDir(folderName);
+            } else {
+              await client.remove(folderName);
+            }
+            await client.cd(baseDir);
           }
-          await client.cd(baseDir);
-        }
 
-        await client.ensureDir(folderName);
+          await client.ensureDir(folderName);
 
-        for (const file of filesCheck.files) {
-          await client.uploadFrom(Readable.from(file.buffer), file.name);
-        }
+          for (const file of filesCheck.files) {
+            await client.uploadFrom(Readable.from(file.buffer), file.name);
+          }
+        });
 
         const publicUrl = `${cfg.baseUrl}${encodeURIComponent(folderName)}/index.html`;
         res.json({
@@ -472,8 +548,6 @@ async function createServer() {
         res.status(502).json({
           error: formatSafeFtpError(err, cfg.usedOverride),
         });
-      } finally {
-        client.close();
       }
     },
   );
@@ -781,17 +855,10 @@ async function createServer() {
       const cfg = resolved.cfg;
       const publicUrl = `${cfg.baseUrl}${encodeURIComponent(filename)}`;
 
-      const client = new FtpClient(12000);
-      client.ftp.verbose = false;
       try {
-        await client.access({
-          host: cfg.host,
-          port: cfg.port,
-          user: cfg.user,
-          password: cfg.password,
-          secure: cfg.secure,
-        });
-        const buf = await downloadFtpBuffer(client, filename, MAX_JSON_STORAGE_BYTES);
+        const buf = await withFtpClient(cfg, 20000, 2, (client) =>
+          downloadFtpBuffer(client, filename, MAX_JSON_STORAGE_BYTES),
+        );
         const parsed = JSON.parse(buf.toString('utf8')) as {records?: unknown} | unknown[];
         const records = Array.isArray((parsed as {records?: unknown})?.records)
           ? (parsed as {records: unknown[]}).records
@@ -815,8 +882,6 @@ async function createServer() {
           return;
         }
         res.status(502).json({error: formatSafeFtpError(err, cfg.usedOverride)});
-      } finally {
-        client.close();
       }
     },
   );
@@ -872,24 +937,15 @@ async function createServer() {
         return;
       }
 
-      const client = new FtpClient(12000);
-      client.ftp.verbose = false;
       try {
-        await client.access({
-          host: cfg.host,
-          port: cfg.port,
-          user: cfg.user,
-          password: cfg.password,
-          secure: cfg.secure,
-        });
-        // Upload directly to the FTP root directory (base directory upon login)
-        await client.uploadFrom(Readable.from(payloadBuf), filename);
+        await withFtpClient(cfg, 20000, 2, (client) =>
+          // Upload directly to the FTP root directory (base directory upon login)
+          client.uploadFrom(Readable.from(payloadBuf), filename),
+        );
         const publicUrl = `${cfg.baseUrl}${encodeURIComponent(filename)}`;
         res.json({ok: true, filename, url: publicUrl, updatedAt});
       } catch (err) {
         res.status(502).json({error: formatSafeFtpError(err, cfg.usedOverride)});
-      } finally {
-        client.close();
       }
     },
   );

@@ -274,6 +274,7 @@ function renderControlHtml(
   entityName: string,
   assets: Record<string, string>,
   previewMode: boolean,
+  deferredScripts?: string[],
 ): string {
   const id = safeId(ctl.name, ctl.id);
   const customCls = ctl.customClass ? ` ${escapeHtml(ctl.customClass)}` : '';
@@ -705,11 +706,16 @@ function renderControlHtml(
     case 'HtmlBlock': {
       const borderCss =
         ctl.borderWidth > 0 ? `border:${ctl.borderWidth}px solid ${ctl.borderColor};` : 'border:0;';
+      const rawHtml = ctl.htmlContent || '';
+      const strippedHtml = deferredScripts
+        ? rawHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (match) => {
+            deferredScripts.push(match);
+            return '';
+          })
+        : rawHtml;
       inner = `<div id="${id}" class="vf-html-block${customCls}" style="width:100%;height:100%;overflow:auto;background:${
         ctl.backColor || 'transparent'
-      };${borderCss}border-radius:${ctl.borderRadius}px;box-shadow:${shadow};${fontCss}">${
-        ctl.htmlContent || ''
-      }</div>`;
+      };${borderCss}border-radius:${ctl.borderRadius}px;box-shadow:${shadow};${fontCss}">${strippedHtml.trim()}</div>`;
       break;
     }
   }
@@ -1819,10 +1825,21 @@ function vfFitResponsive() {
     );
   }
 
+  // Capture-phase guard: ensure disabled controls never fire click listeners (direct or delegated)
+  lines.push(`  document.addEventListener("click", function (e) {
+    var d = e.target && e.target.closest ? e.target.closest("button:disabled, input:disabled, select:disabled, textarea:disabled") : null;
+    if (d) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+  }, true);`);
+
   for (const c of interactiveControls) {
     const id = safeId(c.name, c.id);
     lines.push(`  var b_${id} = document.getElementById("${id}");`);
-    lines.push(`  if (b_${id}) b_${id}.addEventListener("click", function () {`);
+    lines.push(`  if (b_${id}) b_${id}.addEventListener("click", function (e) {`);
+    lines.push(`    if (b_${id}.disabled) { e.preventDefault(); e.stopPropagation(); return; }`);
     switch (c.onClickAction) {
       case 'alert':
         lines.push(`    vfShowToast("${escapeJsString(c.actionMessage || 'Acción completada.')}", "info");`);
@@ -2024,12 +2041,32 @@ export function generateHtml5ForForm(
     </div>\n`
     : '';
 
+  const deferredBlockScripts: string[] = [];
   const controlsHtml = sortedControls
     .filter((c) => !(isFlow && c.type === 'Frame'))
     .map((c) =>
-      renderControlHtml(c, libraries.bootstrap, libraries.fontawesome, isFlow, entityName, assets, previewMode),
+      renderControlHtml(
+        c,
+        libraries.bootstrap,
+        libraries.fontawesome,
+        isFlow,
+        entityName,
+        assets,
+        previewMode,
+        deferredBlockScripts,
+      ),
     )
     .join('\n');
+  const deferredBlockScriptsHtml = deferredBlockScripts.length
+    ? `\n    <!-- Scripts de bloques HTML5 (ejecutados tras cargar los controles) -->\n${deferredBlockScripts
+        .map((s) =>
+          s
+            .split('\n')
+            .map((l) => `    ${l}`)
+            .join('\n'),
+        )
+        .join('\n')}`
+    : '';
 
   const viewportCss = form.fullScreen
     ? `min-height:100vh;width:100%;display:flex;flex-direction:column;padding:0;margin:0;overflow-x:hidden;`
@@ -2083,6 +2120,8 @@ ${headLinks.join('\n')}
     .vf-btn, .vf-link, .vf-row-edit, .vf-row-del, button, input[type="checkbox"], input[type="radio"] { touch-action: manipulation; }
     .vf-btn:hover:not(:disabled) { filter: brightness(0.95); }
     .vf-btn:active:not(:disabled) { transform: translateY(1px); }
+    .vf-btn:disabled, .vf-btn[disabled] { opacity: 0.5 !important; cursor: not-allowed !important; filter: grayscale(0.35); }
+    .vf-btn:disabled:active { transform: none; }
     .vf-table-wrap tbody tr:nth-child(odd) { background-color: #ffffff; }
     .vf-table-wrap tbody tr:nth-child(even) { background-color: #f8fafc; }
     .vf-table-wrap tbody tr:hover { background-color: #eff6ff !important; transition: background-color 0.12s ease; }
@@ -2148,7 +2187,7 @@ ${headLinks.join('\n')}
       <section id="vf-window" class="vf-window" aria-label="${escapeHtml(form.caption)}">
 ${headerHtml}${titleBarHtml}${formContentHtml}
 ${statusBarHtml}      </section>
-    </div>
+    </div>${deferredBlockScriptsHtml}
   </main>
   <div id="vf-toast" role="status" aria-live="polite"></div>
 

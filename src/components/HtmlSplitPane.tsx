@@ -17,10 +17,23 @@ function splitBodySection(html: string): {before: string; body: string; after: s
   const openMatch = /<body[^>]*>/i.exec(html);
   if (!openMatch) return {before: '', body: html, after: ''};
   const bodyStart = openMatch.index + openMatch[0].length;
-  const afterOpen = html.slice(bodyStart);
-  const tailMatch = /\n\s*<script\b|\n\s*<\/body>/i.exec(afterOpen);
-  const bodyEnd = tailMatch ? bodyStart + tailMatch.index : html.toLowerCase().lastIndexOf('</body>');
-  if (bodyEnd === -1 || bodyEnd <= bodyStart) {
+  const lower = html.toLowerCase();
+  const bodyCloseIdx = lower.lastIndexOf('</body>');
+  const searchLimit = bodyCloseIdx !== -1 ? bodyCloseIdx : html.length;
+  const inner = html.slice(bodyStart, searchLimit);
+
+  // Only split before trailing runtime <script> tags placed after </main>,
+  // never at <script> tags embedded inside an HtmlBlock within the form.
+  const mainCloseIdx = inner.toLowerCase().lastIndexOf('</main>');
+  const afterMainOffset = mainCloseIdx !== -1 ? mainCloseIdx + '</main>'.length : 0;
+  const scriptAfterMain = /\n\s*<script\b/i.exec(inner.slice(afterMainOffset));
+
+  const bodyEnd =
+    mainCloseIdx !== -1 && scriptAfterMain
+      ? bodyStart + afterMainOffset + scriptAfterMain.index
+      : searchLimit;
+
+  if (bodyEnd <= bodyStart) {
     return {before: html.slice(0, bodyStart), body: html.slice(bodyStart), after: ''};
   }
   return {

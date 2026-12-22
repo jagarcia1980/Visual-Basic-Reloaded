@@ -196,7 +196,8 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
             border: `${control.borderWidth}px solid ${control.borderColor}`,
             borderRadius: `${control.borderRadius}px`,
             boxShadow: shadow,
-            opacity: control.enabled ? 1 : 0.6,
+            opacity: control.enabled ? 1 : 0.55,
+            filter: control.enabled ? undefined : 'grayscale(0.35)',
           }}
         >
           {hasBgImage ? (
