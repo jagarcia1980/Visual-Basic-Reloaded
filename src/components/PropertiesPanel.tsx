@@ -115,7 +115,9 @@ const ColorCell: React.FC<{
   value: string;
   onChange: (val: string) => void;
   allowTransparent?: boolean;
-}> = ({value, onChange, allowTransparent}) => {
+  clearValue?: string;
+  clearTitle?: string;
+}> = ({value, onChange, allowTransparent, clearValue = 'transparent', clearTitle = 'Hacer transparente'}) => {
   const pickerVal = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#ffffff';
   return (
     <div className="flex items-center gap-1.5 w-full min-w-0">
@@ -131,11 +133,11 @@ const ColorCell: React.FC<{
         onChange={(e) => onChange(e.target.value)}
         className="flex-1 min-w-0 font-mono text-[11px] text-slate-800 bg-transparent outline-none"
       />
-      {allowTransparent && value !== 'transparent' && (
+      {allowTransparent && value !== clearValue && (
         <button
           type="button"
-          onClick={() => onChange('transparent')}
-          title="Hacer transparente"
+          onClick={() => onChange(clearValue)}
+          title={clearTitle}
           className="text-[10px] text-slate-400 hover:text-slate-700 shrink-0"
         >
           Ø
@@ -223,12 +225,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   const [detectColsMsg, setDetectColsMsg] = useState<string | null>(null);
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [controlFocused, setControlFocused] = useState(false);
   const [jsonbinConfigured, setJsonbinConfigured] = useState<boolean | null>(null);
   const [jsonbinKeyValid, setJsonbinKeyValid] = useState<boolean | null>(null);
   const [ftpConfigured, setFtpConfigured] = useState<boolean | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const pointerInsideRef = useRef(false);
 
-  const isExpanded = pinned || hovered;
+  const isNativeFieldFocused = (): boolean => {
+    const active = document.activeElement;
+    if (!active || !panelRef.current || !panelRef.current.contains(active)) return false;
+    const tag = active.tagName;
+    return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+  };
+
+  const isExpanded = pinned || hovered || controlFocused;
 
   const cancelClose = () => {
     if (closeTimerRef.current !== null) {
@@ -237,18 +249,54 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     }
   };
 
+  const scheduleClose = () => {
+    if (pinned) return;
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      if (!pointerInsideRef.current && !isNativeFieldFocused()) {
+        setHovered(false);
+        setControlFocused(false);
+      }
+      closeTimerRef.current = null;
+    }, 240);
+  };
+
   const handleMouseEnter = () => {
+    pointerInsideRef.current = true;
     cancelClose();
     setHovered(true);
   };
 
   const handleMouseLeave = () => {
+    pointerInsideRef.current = false;
     if (pinned) return;
-    cancelClose();
-    closeTimerRef.current = window.setTimeout(() => {
-      setHovered(false);
-      closeTimerRef.current = null;
-    }, 240);
+    if (isNativeFieldFocused()) {
+      setControlFocused(true);
+      return;
+    }
+    scheduleClose();
+  };
+
+  const handleFocusCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+      cancelClose();
+      setControlFocused(true);
+    }
+  };
+
+  const handleBlurCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && panelRef.current?.contains(next)) return;
+    // Allow OS popups (e.g. native color picker) that blur the window while keeping activeElement on the input
+    window.setTimeout(() => {
+      if (!isNativeFieldFocused()) {
+        setControlFocused(false);
+        if (!pointerInsideRef.current) {
+          scheduleClose();
+        }
+      }
+    }, 0);
   };
 
   useEffect(() => {
@@ -839,7 +887,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             ? 'Text (valor)'
             : ctl.type === 'Product'
               ? 'Título producto'
-              : 'Caption / Text',
+              : ctl.type === 'Anchor'
+                ? 'Nota (solo diseño)'
+                : 'Caption / Text',
         category: 'Contenido',
         render: () => (
           <input
@@ -1495,20 +1545,103 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     }
 
     if (ctl.type === 'Link') {
-      rows.push({
-        key: 'href',
-        label: 'URL / página local',
-        category: 'Contenido',
-        render: () => (
-          <input
-            type="text"
-            value={ctl.href || ''}
-            placeholder="ayuda.html o https://..."
-            onChange={(e) => update({href: e.target.value})}
-            className={`${inputCls} font-mono text-[11px]`}
-          />
-        ),
-      });
+      const anchors = controls.filter((c) => c.type === 'Anchor');
+      const currentAnchor =
+        (ctl.href || '').startsWith('#') &&
+        anchors.some((a) => `#${a.name}` === (ctl.href || '').trim())
+          ? (ctl.href || '').trim().slice(1)
+          : '';
+      rows.push(
+        {
+          key: 'href',
+          label: 'URL / página local',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.href || ''}
+              placeholder="ayuda.html, #marcador o https://..."
+              onChange={(e) => update({href: e.target.value})}
+              className={`${inputCls} font-mono text-[11px]`}
+            />
+          ),
+        },
+        {
+          key: 'anchorTarget',
+          label: 'Marcador (scroll)',
+          category: 'Contenido',
+          render: () =>
+            anchors.length > 0 ? (
+              <select
+                value={currentAnchor}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  if (chosen) {
+                    update({href: `#${chosen}`});
+                  } else if (currentAnchor) {
+                    update({href: ''});
+                  }
+                }}
+                className={selectCls}
+              >
+                <option value="">(Ninguno / usar URL)</option>
+                {anchors.map((a) => (
+                  <option key={a.id} value={a.name}>
+                    #{a.name}
+                    {a.text ? ` — ${a.text}` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="px-1 text-[10px] text-slate-400 italic truncate">
+                Añade un Marcador en Básicos
+              </span>
+            ),
+        },
+        {
+          key: 'underline',
+          label: 'Subrayado',
+          category: 'Apariencia',
+          render: () => (
+            <select
+              value={ctl.underline === false ? 'false' : 'true'}
+              onChange={(e) => update({underline: e.target.value === 'true'})}
+              className={selectCls}
+            >
+              <option value="true">Sí</option>
+              <option value="false">No</option>
+            </select>
+          ),
+        },
+        {
+          key: 'hoverForeColor',
+          label: 'Texto hover',
+          category: 'Apariencia',
+          render: () => (
+            <ColorCell
+              value={ctl.hoverForeColor || ''}
+              allowTransparent
+              clearValue=""
+              clearTitle="Sin cambio en hover"
+              onChange={(v) => update({hoverForeColor: v})}
+            />
+          ),
+        },
+        {
+          key: 'hoverBackColor',
+          label: 'Fondo hover',
+          category: 'Apariencia',
+          render: () => (
+            <ColorCell
+              value={ctl.hoverBackColor || ''}
+              allowTransparent
+              clearValue=""
+              clearTitle="Sin cambio en hover"
+              onChange={(v) => update({hoverBackColor: v})}
+            />
+          ),
+        },
+      );
     }
 
     if (ctl.type === 'RadioButton') {
@@ -2107,11 +2240,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
   return (
     <div
+      ref={panelRef}
       className={`relative shrink-0 h-full min-h-0 transition-[width] duration-200 ${
         pinned ? 'w-[312px]' : 'w-[36px]'
       }`}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      onFocusCapture={handleFocusCapture}
+      onBlurCapture={handleBlurCapture}
     >
       {/* Collapsed right-edge trigger rail */}
       {!pinned && (

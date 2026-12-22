@@ -1,4 +1,4 @@
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {VARIANT_COLORS} from '../data/controlsCatalog';
 import {ControlItem} from '../types/ui';
 import {resolveAssetSrc} from '../utils/htmlExporter';
@@ -48,6 +48,7 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
   onCancelEdit,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [linkHovered, setLinkHovered] = useState(false);
 
   useEffect(() => {
     if (isEditingText && inputRef.current) {
@@ -216,14 +217,28 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
       );
     }
 
-    case 'Link':
+    case 'Link': {
+      const hasHoverBg = Boolean(control.hoverBackColor);
+      const hasHoverFg = Boolean(control.hoverForeColor);
       return (
         <div
-          className="w-full h-full flex items-center gap-1.5 select-none overflow-hidden"
+          onMouseEnter={() => setLinkHovered(true)}
+          onMouseLeave={() => setLinkHovered(false)}
+          className="w-full h-full flex items-center gap-1.5 px-1 select-none overflow-hidden transition-colors duration-150"
           style={{
             ...fontStyle,
-            color: control.foreColor,
-            textDecoration: 'underline',
+            justifyContent:
+              control.textAlign === 'center'
+                ? 'center'
+                : control.textAlign === 'right'
+                  ? 'flex-end'
+                  : 'flex-start',
+            backgroundColor: linkHovered && hasHoverBg ? control.hoverBackColor : control.backColor,
+            color: linkHovered && hasHoverFg ? control.hoverForeColor : control.foreColor,
+            border: `${control.borderWidth}px solid ${control.borderColor}`,
+            borderRadius: `${control.borderRadius}px`,
+            boxShadow: shadow,
+            textDecoration: control.underline === false ? 'none' : 'underline',
             textUnderlineOffset: '3px',
           }}
         >
@@ -231,6 +246,7 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
           <span className="truncate">{control.text}</span>
         </div>
       );
+    }
 
     case 'Image': {
       const resolvedSrc = resolveAssetSrc(control.src, assets, true);
@@ -279,6 +295,27 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
           }}
         >
           {iconEl || <i className="fa-solid fa-star" aria-hidden="true" />}
+        </div>
+      );
+
+    case 'Anchor':
+      return (
+        <div
+          className="w-full h-full flex items-center gap-1.5 select-none overflow-hidden"
+          title={`Marcador HTML: #${control.name} (invisible en la web publicada)`}
+        >
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-teal-50 border border-dashed border-teal-500 text-teal-800 shadow-xs max-w-full shrink-0">
+            <i className="fa-solid fa-bookmark text-[10px] text-teal-600 shrink-0" aria-hidden="true" />
+            <span className="font-mono text-[11px] font-semibold truncate">
+              #{control.name}
+            </span>
+            {control.text && (
+              <span className="text-[10px] text-teal-700/80 truncate border-l border-teal-300 pl-1.5">
+                {control.text}
+              </span>
+            )}
+          </div>
+          <div className="flex-1 h-0 border-t-2 border-dashed border-teal-400/80 min-w-[12px]" />
         </div>
       );
 

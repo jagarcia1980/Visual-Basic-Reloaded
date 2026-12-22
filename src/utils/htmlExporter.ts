@@ -384,9 +384,15 @@ function renderControlHtml(
     }
 
     case 'Link':
-      inner = `<a id="${id}" href="${escapeHtml(safeHref(ctl.href))}" class="vf-link${customCls}" style="display:inline-flex;align-items:center;gap:6px;width:100%;height:100%;color:${
+      inner = `<a id="${id}" href="${escapeHtml(safeHref(ctl.href))}" class="vf-link${customCls}" style="display:inline-flex;align-items:center;justify-content:${
+        ctl.textAlign === 'center' ? 'center' : ctl.textAlign === 'right' ? 'flex-end' : 'flex-start'
+      };gap:6px;width:100%;height:100%;padding:0 4px;background:${ctl.backColor};color:${
         ctl.foreColor
-      };text-decoration:underline;text-underline-offset:3px;${fontCss}">${iconHtml}<span>${escapeHtml(
+      };border:${ctl.borderWidth}px solid ${ctl.borderColor};border-radius:${
+        ctl.borderRadius
+      }px;box-shadow:${shadow};box-sizing:border-box;text-decoration:${
+        ctl.underline === false ? 'none' : 'underline'
+      };text-underline-offset:3px;transition:background-color 0.15s ease,color 0.15s ease;${fontCss}">${iconHtml}<span>${escapeHtml(
         ctl.text,
       )}</span></a>`;
       break;
@@ -415,6 +421,10 @@ function renderControlHtml(
       };color:${ctl.foreColor};border:${ctl.borderWidth}px solid ${ctl.borderColor};border-radius:${
         ctl.borderRadius
       }px;box-shadow:${shadow};font-size:${ctl.fontSize}px;">${iconHtml || escapeHtml(ctl.text || '★')}</div>`;
+      break;
+
+    case 'Anchor':
+      inner = `<div id="${id}" class="vf-anchor${customCls}" aria-hidden="true" style="width:100%;height:1px;pointer-events:none;scroll-margin-top:16px;"></div>`;
       break;
 
     case 'CheckBox':
@@ -1825,6 +1835,19 @@ function vfFitResponsive() {
     );
   }
 
+  // Smooth scroll for internal anchor/bookmark links (a[href^="#"])
+  lines.push(`  document.addEventListener("click", function (e) {
+    var link = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (!link) return;
+    var href = link.getAttribute("href") || "";
+    if (href.length <= 1) return;
+    var target = document.getElementById(href.slice(1));
+    if (target) {
+      e.preventDefault();
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });`);
+
   // Capture-phase guard: ensure disabled controls never fire click listeners (direct or delegated)
   lines.push(`  document.addEventListener("click", function (e) {
     var d = e.target && e.target.closest ? e.target.closest("button:disabled, input:disabled, select:disabled, textarea:disabled") : null;
@@ -2106,6 +2129,7 @@ ${controlsHtml}
 ${headLinks.join('\n')}
   <style>
     *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     html, body {
       margin: 0;
       padding: 0;
@@ -2121,7 +2145,23 @@ ${headLinks.join('\n')}
     .vf-btn:hover:not(:disabled) { filter: brightness(0.95); }
     .vf-btn:active:not(:disabled) { transform: translateY(1px); }
     .vf-btn:disabled, .vf-btn[disabled] { opacity: 0.5 !important; cursor: not-allowed !important; filter: grayscale(0.35); }
-    .vf-btn:disabled:active { transform: none; }
+    .vf-btn:disabled:active { transform: none; }${sortedControls
+      .filter((c) => c.type === 'Link' && (c.hoverBackColor || c.hoverForeColor))
+      .map((c) => {
+        const lid = safeId(c.name, c.id);
+        const sanitizeCssColor = (val: string) => val.replace(/[;{}<>]/g, '').trim();
+        const decls: string[] = [];
+        if (c.hoverBackColor) {
+          const bg = sanitizeCssColor(c.hoverBackColor);
+          if (bg) decls.push(`background-color: ${bg} !important;`);
+        }
+        if (c.hoverForeColor) {
+          const fg = sanitizeCssColor(c.hoverForeColor);
+          if (fg) decls.push(`color: ${fg} !important;`);
+        }
+        return decls.length ? `\n    #${lid}:hover { ${decls.join(' ')} }` : '';
+      })
+      .join('')}
     .vf-table-wrap tbody tr:nth-child(odd) { background-color: #ffffff; }
     .vf-table-wrap tbody tr:nth-child(even) { background-color: #f8fafc; }
     .vf-table-wrap tbody tr:hover { background-color: #eff6ff !important; transition: background-color 0.12s ease; }

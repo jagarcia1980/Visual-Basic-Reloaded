@@ -76,6 +76,15 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     faIcon: 'fa-solid fa-icons',
   },
   {
+    type: 'Anchor',
+    label: 'Marcador',
+    prefix: 'mrc',
+    category: 'Básicos',
+    defaultWidth: 200,
+    defaultHeight: 28,
+    faIcon: 'fa-solid fa-bookmark',
+  },
+  {
     type: 'HtmlBlock',
     label: 'HTML5',
     prefix: 'htm',
@@ -683,6 +692,7 @@ export function createDefaultControl(
         foreColor: '#1d4ed8',
         href: 'https://example.com',
         fontWeight: '500',
+        underline: true,
       };
     case 'Image':
       return {
@@ -703,6 +713,19 @@ export function createDefaultControl(
         foreColor: '#1d4ed8',
         fontSize: 28,
         textAlign: 'center',
+      };
+    case 'Anchor':
+      return {
+        ...base,
+        text: 'Sección destino',
+        backColor: 'transparent',
+        foreColor: '#0f766e',
+        borderColor: '#14b8a6',
+        borderWidth: 1,
+        borderRadius: 6,
+        fontSize: 11,
+        fontWeight: '600',
+        iconClass: 'fa-solid fa-bookmark',
       };
     case 'CheckBox':
       return {

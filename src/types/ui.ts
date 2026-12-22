@@ -10,6 +10,7 @@ export type ControlType =
   | 'Link'
   | 'Image'
   | 'Icon'
+  | 'Anchor'
   | 'CheckBox'
   | 'RadioButton'
   | 'ComboBox'
@@ -190,6 +191,9 @@ export interface ControlItem {
   productDetailsBtnId?: string;
   productDetailsTitle?: string;
   productDetailsText?: string;
+  underline?: boolean;
+  hoverBackColor?: string;
+  hoverForeColor?: string;
 }
 
 export interface FormEntry {
