@@ -17,7 +17,14 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import {FONT_OPTIONS, POPULAR_FA_ICONS, VARIANT_COLORS} from '../data/controlsCatalog';
+import {
+  FONT_OPTIONS,
+  POPULAR_FA_ICONS,
+  SIMPLE_TABLE_PRESETS,
+  VARIANT_COLORS,
+  getTimeOptions,
+  normalizeHexColor,
+} from '../data/controlsCatalog';
 import {
   ControlItem,
   ExportMode,
@@ -26,6 +33,7 @@ import {
   LibraryConfig,
   OnClickAction,
   PropertySortMode,
+  SimpleTableStyle,
   StorageConfig,
   StorageMode,
   VariantStyle,
@@ -885,20 +893,65 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           ctl.type === 'AgeInput' ||
           ctl.type === 'TextArea'
             ? 'Text (valor)'
-            : ctl.type === 'Product'
-              ? 'Título producto'
-              : ctl.type === 'Anchor'
-                ? 'Nota (solo diseño)'
-                : 'Caption / Text',
+            : ctl.type === 'TimePicker'
+              ? 'Hora por defecto'
+              : ctl.type === 'ColorPicker'
+                ? 'Color por defecto'
+                : ctl.type === 'Product'
+                  ? 'Título producto'
+                  : ctl.type === 'Anchor'
+                    ? 'Nota (solo diseño)'
+                    : 'Caption / Text',
         category: 'Contenido',
-        render: () => (
-          <input
-            type="text"
-            value={ctl.text}
-            onChange={(e) => update({text: e.target.value})}
-            className={inputCls}
-          />
-        ),
+        render: () => {
+          if (ctl.type === 'TimePicker') {
+            const step = ctl.step === 10 || ctl.step === 30 ? ctl.step : 15;
+            const options = getTimeOptions(step);
+            const current = options.includes(ctl.text) ? ctl.text : options[0] || '00:00';
+            return (
+              <select
+                value={current}
+                onChange={(e) => update({text: e.target.value})}
+                className={`${selectCls} font-mono tabular-nums`}
+              >
+                {options.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            );
+          }
+          if (ctl.type === 'ColorPicker') {
+            const hex = normalizeHexColor(ctl.text, '#1d4ed8');
+            return (
+              <div className="flex items-center gap-1.5 w-full">
+                <input
+                  type="color"
+                  value={hex}
+                  onChange={(e) => update({text: e.target.value.toLowerCase()})}
+                  className="w-6 h-5 p-0 border border-slate-300 rounded cursor-pointer shrink-0 bg-transparent"
+                  aria-label="Color por defecto"
+                />
+                <input
+                  type="text"
+                  value={ctl.text || hex}
+                  onChange={(e) => update({text: e.target.value})}
+                  placeholder="#1d4ed8"
+                  className={`${inputCls} font-mono text-[11px] uppercase`}
+                />
+              </div>
+            );
+          }
+          return (
+            <input
+              type="text"
+              value={ctl.text}
+              onChange={(e) => update({text: e.target.value})}
+              className={inputCls}
+            />
+          );
+        },
       },
       {
         key: 'left',
@@ -1224,6 +1277,209 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       });
     }
 
+    if (ctl.type === 'ListBox') {
+      rows.push(
+        {
+          key: 'listKind',
+          label: 'Tipo de lista',
+          category: 'Contenido',
+          render: () => (
+            <select
+              value={ctl.listKind || 'select'}
+              onChange={(e) =>
+                update({listKind: e.target.value as 'select' | 'ul' | 'ol'})
+              }
+              className={selectCls}
+            >
+              <option value="select">Lista seleccionable</option>
+              <option value="ul">Viñetas (&lt;ul&gt;)</option>
+              <option value="ol">Numerada (&lt;ol&gt;)</option>
+            </select>
+          ),
+        },
+        {
+          key: 'listUlCss',
+          label: 'CSS para ul',
+          category: 'Estilos web',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.listUlCss || ''}
+              placeholder="list-style-type: square; color: #1e293b;"
+              onChange={(e) => update({listUlCss: e.target.value})}
+              spellCheck={false}
+              className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+            />
+          ),
+        },
+        {
+          key: 'listOlCss',
+          label: 'CSS para ol',
+          category: 'Estilos web',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.listOlCss || ''}
+              placeholder="list-style-type: upper-roman; padding-left: 24px;"
+              onChange={(e) => update({listOlCss: e.target.value})}
+              spellCheck={false}
+              className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+            />
+          ),
+        },
+      );
+    }
+
+    if (ctl.type === 'SimpleTable') {
+      const curCols = ctl.columns && ctl.columns.length > 0 ? ctl.columns : ['Columna 1', 'Columna 2', 'Columna 3'];
+      const curRows = ctl.rows || [];
+      const resizeSimpleTable = (nextRowCount: number, nextColCount: number) => {
+        const rCount = Math.max(1, Math.min(50, nextRowCount));
+        const cCount = Math.max(1, Math.min(20, nextColCount));
+        const nextCols = Array.from({length: cCount}, (_, i) => curCols[i] ?? `Columna ${i + 1}`);
+        const nextRows = Array.from({length: rCount}, (_, ri) =>
+          Array.from({length: cCount}, (_, ci) => curRows[ri]?.[ci] ?? ''),
+        );
+        update({columns: nextCols, rows: nextRows});
+      };
+      rows.push(
+        {
+          key: 'simpleTableRows',
+          label: 'Filas',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={curRows.length || 1}
+              onChange={(e) => resizeSimpleTable(Number(e.target.value) || 1, curCols.length)}
+              className={numCls}
+            />
+          ),
+        },
+        {
+          key: 'simpleTableCols',
+          label: 'Columnas',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="number"
+              min={1}
+              max={20}
+              value={curCols.length}
+              onChange={(e) => resizeSimpleTable(curRows.length || 1, Number(e.target.value) || 1)}
+              className={numCls}
+            />
+          ),
+        },
+        {
+          key: 'simpleTableHeaders',
+          label: 'Cabeceras (coma)',
+          category: 'Contenido',
+          render: () => (
+            <input
+              type="text"
+              value={curCols.join(', ')}
+              onChange={(e) => {
+                const parsedCols = e.target.value.split(',').map((s) => s.trim());
+                const nextCols = parsedCols.length > 0 ? parsedCols : ['Columna 1'];
+                const nextRows = curRows.map((row) =>
+                  Array.from({length: nextCols.length}, (_, ci) => row[ci] ?? ''),
+                );
+                update({columns: nextCols, rows: nextRows});
+              }}
+              className={inputCls}
+            />
+          ),
+        },
+        {
+          key: 'simpleTableData',
+          label: 'Celdas (| y líneas)',
+          category: 'Contenido',
+          render: () => (
+            <textarea
+              rows={3}
+              value={curRows.map((r) => r.join(' | ')).join('\n')}
+              title="Una fila por línea; separa columnas con |"
+              onChange={(e) => {
+                const lines = e.target.value.split('\n');
+                const nextRows = lines.map((line) => {
+                  const cells = line.split('|').map((c) => c.trim());
+                  return Array.from({length: curCols.length}, (_, ci) => cells[ci] ?? '');
+                });
+                update({rows: nextRows});
+              }}
+              className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+            />
+          ),
+        },
+        {
+          key: 'tableStyle',
+          label: 'Estilo de tabla',
+          category: 'Apariencia',
+          render: () => (
+            <select
+              value={ctl.tableStyle || 'classic'}
+              onChange={(e) => update({tableStyle: e.target.value as SimpleTableStyle})}
+              className={selectCls}
+            >
+              {(Object.keys(SIMPLE_TABLE_PRESETS) as SimpleTableStyle[]).map((styleKey) => (
+                <option key={styleKey} value={styleKey}>
+                  {SIMPLE_TABLE_PRESETS[styleKey].label}
+                </option>
+              ))}
+            </select>
+          ),
+        },
+        {
+          key: 'tableHeaderCss',
+          label: 'CSS cabecera (th)',
+          category: 'Estilos web',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.tableHeaderCss || ''}
+              placeholder="background: #0f172a; color: #ffffff;"
+              onChange={(e) => update({tableHeaderCss: e.target.value})}
+              spellCheck={false}
+              className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+            />
+          ),
+        },
+        {
+          key: 'tableOddRowCss',
+          label: 'CSS filas impares',
+          category: 'Estilos web',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.tableOddRowCss || ''}
+              placeholder="background: #ffffff; color: #0f172a;"
+              onChange={(e) => update({tableOddRowCss: e.target.value})}
+              spellCheck={false}
+              className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+            />
+          ),
+        },
+        {
+          key: 'tableEvenRowCss',
+          label: 'CSS filas pares',
+          category: 'Estilos web',
+          render: () => (
+            <textarea
+              rows={2}
+              value={ctl.tableEvenRowCss || ''}
+              placeholder="background: #f1f5f9; color: #1e293b;"
+              onChange={(e) => update({tableEvenRowCss: e.target.value})}
+              spellCheck={false}
+              className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+            />
+          ),
+        },
+      );
+    }
+
     if (ctl.type === 'Table') {
       const targetEntity = (ctl.dataEntity || '').trim() || entityName;
       const handleDetectFromJson = async () => {
@@ -1498,6 +1754,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     }
 
     if (ctl.type === 'Image') {
+      const anchors = controls.filter((c) => c.type === 'Anchor');
+      const currentAnchor =
+        (ctl.href || '').startsWith('#') &&
+        anchors.some((a) => `#${a.name}` === (ctl.href || '').trim())
+          ? (ctl.href || '').trim().slice(1)
+          : '';
       rows.push(
         {
           key: 'src',
@@ -1524,6 +1786,78 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               className={inputCls}
             />
           ),
+        },
+        {
+          key: 'imageHref',
+          label: 'Enlace / URL',
+          category: 'Comportamiento',
+          render: () => (
+            <input
+              type="text"
+              value={ctl.href || ''}
+              placeholder="pagina.html, #marcador o https://..."
+              onChange={(e) => update({href: e.target.value, actionTarget: e.target.value ? '' : ctl.actionTarget})}
+              className={`${inputCls} font-mono text-[11px]`}
+            />
+          ),
+        },
+        {
+          key: 'imageFormTarget',
+          label: 'Ir a formulario',
+          category: 'Comportamiento',
+          render: () => (
+            <select
+              value={ctl.actionTarget || ''}
+              onChange={(e) =>
+                update({
+                  actionTarget: e.target.value,
+                  href: e.target.value ? '' : ctl.href,
+                })
+              }
+              className={selectCls}
+            >
+              <option value="">(Ninguno)</option>
+              {forms
+                .filter((f) => f.id !== activeFormId)
+                .map((f) => (
+                  <option key={f.id} value={f.form.name}>
+                    {f.form.name} — {f.form.caption}
+                  </option>
+                ))}
+            </select>
+          ),
+        },
+        {
+          key: 'imageAnchorTarget',
+          label: 'Marcador (scroll)',
+          category: 'Comportamiento',
+          render: () =>
+            anchors.length > 0 ? (
+              <select
+                value={currentAnchor}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  if (chosen) {
+                    update({href: `#${chosen}`, actionTarget: ''});
+                  } else if (currentAnchor) {
+                    update({href: ''});
+                  }
+                }}
+                className={selectCls}
+              >
+                <option value="">(Ninguno)</option>
+                {anchors.map((a) => (
+                  <option key={a.id} value={a.name}>
+                    #{a.name}
+                    {a.text ? ` — ${a.text}` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="px-1 text-[10px] text-slate-400 italic truncate">
+                Añade un Marcador en Básicos
+              </span>
+            ),
         },
       );
     }
@@ -1711,6 +2045,31 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           >
             <option value="true">Sí</option>
             <option value="false">No</option>
+          </select>
+        ),
+      });
+    }
+
+    if (ctl.type === 'TimePicker') {
+      const currentStep = ctl.step === 10 || ctl.step === 30 ? ctl.step : 15;
+      rows.push({
+        key: 'timeStep',
+        label: 'Intervalo (min)',
+        category: 'Contenido',
+        render: () => (
+          <select
+            value={String(currentStep)}
+            onChange={(e) => {
+              const nextStep = Number(e.target.value);
+              const validOpts = getTimeOptions(nextStep);
+              const nextText = validOpts.includes(ctl.text) ? ctl.text : validOpts[0] || '00:00';
+              update({step: nextStep, text: nextText});
+            }}
+            className={selectCls}
+          >
+            <option value="10">10 minutos</option>
+            <option value="15">15 minutos</option>
+            <option value="30">30 minutos</option>
           </select>
         ),
       });
@@ -2019,6 +2378,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           />
         ),
       },
+      {
+        key: 'customCss',
+        label: 'CSS (normal)',
+        category: 'Estilos web',
+        render: () => (
+          <textarea
+            rows={2}
+            value={ctl.customCss || ''}
+            placeholder="transition: transform 0.3s;"
+            onChange={(e) => update({customCss: e.target.value})}
+            spellCheck={false}
+            className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+          />
+        ),
+      },
+      {
+        key: 'customHoverCss',
+        label: 'CSS (hover)',
+        category: 'Estilos web',
+        render: () => (
+          <textarea
+            rows={2}
+            value={ctl.customHoverCss || ''}
+            placeholder="transform: scale(1.2);"
+            onChange={(e) => update({customHoverCss: e.target.value})}
+            spellCheck={false}
+            className={`${inputCls} font-mono text-[10px] py-1 leading-snug resize-y`}
+          />
+        ),
+      },
     );
 
     if (
@@ -2029,7 +2418,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       ctl.type === 'AgeInput' ||
       ctl.type === 'TextArea' ||
       ctl.type === 'ComboBox' ||
-      ctl.type === 'DateInput'
+      ctl.type === 'DateInput' ||
+      ctl.type === 'TimePicker'
     ) {
       rows.push({
         key: 'required',

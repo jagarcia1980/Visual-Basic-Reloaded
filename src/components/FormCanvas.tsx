@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Grid3x3, Minus, Plus, Square} from 'lucide-react';
 import {ControlItem, ControlType, FormConfig} from '../types/ui';
-import {resolveAssetSrc} from '../utils/htmlExporter';
+import {resolveAssetSrc, sanitizeCssDeclarations} from '../utils/htmlExporter';
 import {ControlRenderer, canInlineEdit} from './ControlRenderer';
 
 interface FormCanvasProps {
@@ -526,6 +526,64 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                 </div>
               )}
 
+              {controls.some(
+                (c) =>
+                  c.customCss?.trim() ||
+                  c.customHoverCss?.trim() ||
+                  c.listUlCss?.trim() ||
+                  c.listOlCss?.trim() ||
+                  c.tableHeaderCss?.trim() ||
+                  c.tableOddRowCss?.trim() ||
+                  c.tableEvenRowCss?.trim(),
+              ) && (
+                <style>
+                  {controls
+                    .map((c) => {
+                      const safeKey = c.id.replace(/[^a-zA-Z0-9_-]/g, '');
+                      const rules: string[] = [];
+                      const normalCss = sanitizeCssDeclarations(c.customCss, true);
+                      const hoverCss = sanitizeCssDeclarations(c.customHoverCss, true);
+                      if (normalCss) {
+                        rules.push(`[data-vf-canvas-ctl="${safeKey}"] > * { ${normalCss} }`);
+                      }
+                      if (hoverCss) {
+                        rules.push(`[data-vf-canvas-ctl="${safeKey}"]:hover > * { ${hoverCss} }`);
+                      }
+                      if (c.type === 'ListBox') {
+                        const ulCss = sanitizeCssDeclarations(c.listUlCss, true);
+                        const olCss = sanitizeCssDeclarations(c.listOlCss, true);
+                        if (ulCss) {
+                          rules.push(`[data-vf-canvas-ctl="${safeKey}"] ul { ${ulCss} }`);
+                        }
+                        if (olCss) {
+                          rules.push(`[data-vf-canvas-ctl="${safeKey}"] ol { ${olCss} }`);
+                        }
+                      }
+                      if (c.type === 'SimpleTable') {
+                        const thCss = sanitizeCssDeclarations(c.tableHeaderCss, true);
+                        const oddCss = sanitizeCssDeclarations(c.tableOddRowCss, true);
+                        const evenCss = sanitizeCssDeclarations(c.tableEvenRowCss, true);
+                        if (thCss) {
+                          rules.push(`[data-vf-canvas-ctl="${safeKey}"] th { ${thCss} }`);
+                        }
+                        if (oddCss) {
+                          rules.push(
+                            `[data-vf-canvas-ctl="${safeKey}"] tbody tr:nth-child(odd) > td { ${oddCss} }`,
+                          );
+                        }
+                        if (evenCss) {
+                          rules.push(
+                            `[data-vf-canvas-ctl="${safeKey}"] tbody tr:nth-child(even) > td { ${evenCss} }`,
+                          );
+                        }
+                      }
+                      return rules.join('\n');
+                    })
+                    .filter(Boolean)
+                    .join('\n')}
+                </style>
+              )}
+
               {sortedControls.map((ctl) => {
                 const isSelected = selectedIds.includes(ctl.id);
                 const isEditing = editingId === ctl.id;
@@ -565,16 +623,21 @@ export const FormCanvas: React.FC<FormCanvasProps> = ({
                         : 'hover:outline hover:outline-1 hover:outline-blue-400/70'
                     }`}
                   >
-                    <ControlRenderer
-                      control={ctl}
-                      assets={assets}
-                      isEditingText={isEditing}
-                      onCommitText={(txt) => {
-                        onUpdateControlText(ctl.id, txt);
-                        setEditingId(null);
-                      }}
-                      onCancelEdit={() => setEditingId(null)}
-                    />
+                    <div
+                      data-vf-canvas-ctl={ctl.id.replace(/[^a-zA-Z0-9_-]/g, '')}
+                      className="w-full h-full"
+                    >
+                      <ControlRenderer
+                        control={ctl}
+                        assets={assets}
+                        isEditingText={isEditing}
+                        onCommitText={(txt) => {
+                          onUpdateControlText(ctl.id, txt);
+                          setEditingId(null);
+                        }}
+                        onCancelEdit={() => setEditingId(null)}
+                      />
+                    </div>
 
                     {/* VB6-style 8 grab handles */}
                     {isSelected && !isEditing && !ctl.locked && (

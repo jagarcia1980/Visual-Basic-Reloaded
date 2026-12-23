@@ -7,6 +7,7 @@ import {
   Check,
   Code2,
   Copy,
+  Download,
   Eye,
   FilePlus2,
   FolderOpen,
@@ -21,7 +22,9 @@ import {
   Type,
   UploadCloud,
 } from 'lucide-react';
+import {buildLlmInstructionsMarkdown} from '../data/llmInstructions';
 import {COUNTER_TUTORIAL_HTML_BLOCK} from '../data/templates';
+import {downloadTextFile} from '../utils/htmlExporter';
 
 interface TutorialPaneProps {
   onGoDesign: () => void;
@@ -644,6 +647,21 @@ export const TutorialPane: React.FC<TutorialPaneProps> = ({
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>Empezar vacío</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadTextFile(
+                    'visualbasic-reloaded-instrucciones-llm.md',
+                    buildLlmInstructionsMarkdown(),
+                    'text/markdown;charset=utf-8',
+                  )
+                }
+                className="px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                title="Descargar documentación completa en Markdown (.md) para generar archivos .ui con un LLM"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Descargar instrucciones LLM</span>
               </button>
             </div>
           </div>

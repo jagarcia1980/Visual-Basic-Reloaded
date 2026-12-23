@@ -16,6 +16,8 @@ export const INPUT_CONTROL_TYPES = new Set([
   'ComboBox',
   'ListBox',
   'DateInput',
+  'TimePicker',
+  'ColorPicker',
   'Range',
 ]);
 

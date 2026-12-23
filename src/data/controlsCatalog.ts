@@ -1,4 +1,4 @@
-import {ControlItem, ControlType, VariantStyle} from '../types/ui';
+import {ControlItem, ControlType, SimpleTableStyle, VariantStyle} from '../types/ui';
 
 export interface ToolboxItem {
   type: ControlType;
@@ -83,6 +83,15 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     defaultWidth: 200,
     defaultHeight: 28,
     faIcon: 'fa-solid fa-bookmark',
+  },
+  {
+    type: 'SimpleTable',
+    label: 'Tabla',
+    prefix: 'tba',
+    category: 'Básicos',
+    defaultWidth: 380,
+    defaultHeight: 170,
+    faIcon: 'fa-solid fa-table-cells',
   },
   {
     type: 'HtmlBlock',
@@ -175,6 +184,24 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     defaultWidth: 180,
     defaultHeight: 38,
     faIcon: 'fa-regular fa-calendar',
+  },
+  {
+    type: 'TimePicker',
+    label: 'Hora 24h',
+    prefix: 'hor',
+    category: 'Entrada y selección',
+    defaultWidth: 140,
+    defaultHeight: 38,
+    faIcon: 'fa-regular fa-clock',
+  },
+  {
+    type: 'ColorPicker',
+    label: 'Color',
+    prefix: 'clr',
+    category: 'Entrada y selección',
+    defaultWidth: 150,
+    defaultHeight: 38,
+    faIcon: 'fa-solid fa-palette',
   },
   {
     type: 'Range',
@@ -275,6 +302,101 @@ export const TOOLBOX_CATEGORIES: ToolboxItem['category'][] = [
   'Entrada y selección',
   'Contenedores y datos',
 ];
+
+export const SIMPLE_TABLE_PRESETS: Record<
+  SimpleTableStyle,
+  {
+    label: string;
+    headerBg: string;
+    headerText: string;
+    oddBg: string;
+    evenBg: string;
+    cellText: string;
+    border: string;
+    outerBorder: string;
+  }
+> = {
+  classic: {
+    label: 'Clásico gris',
+    headerBg: '#f1f5f9',
+    headerText: '#1e293b',
+    oddBg: '#ffffff',
+    evenBg: '#f8fafc',
+    cellText: '#334155',
+    border: '#e2e8f0',
+    outerBorder: '#cbd5e1',
+  },
+  'modern-blue': {
+    label: 'Azul moderno',
+    headerBg: '#1d4ed8',
+    headerText: '#ffffff',
+    oddBg: '#ffffff',
+    evenBg: '#eff6ff',
+    cellText: '#1e293b',
+    border: '#bfdbfe',
+    outerBorder: '#93c5fd',
+  },
+  'slate-dark': {
+    label: 'Pizarra oscuro',
+    headerBg: '#0f172a',
+    headerText: '#f8fafc',
+    oddBg: '#ffffff',
+    evenBg: '#f1f5f9',
+    cellText: '#0f172a',
+    border: '#cbd5e1',
+    outerBorder: '#64748b',
+  },
+  emerald: {
+    label: 'Verde esmeralda',
+    headerBg: '#047857',
+    headerText: '#ffffff',
+    oddBg: '#ffffff',
+    evenBg: '#ecfdf5',
+    cellText: '#064e3b',
+    border: '#a7f3d0',
+    outerBorder: '#6ee7b7',
+  },
+  amber: {
+    label: 'Ámbar cálido',
+    headerBg: '#b45309',
+    headerText: '#ffffff',
+    oddBg: '#ffffff',
+    evenBg: '#fffbeb',
+    cellText: '#451a03',
+    border: '#fde68a',
+    outerBorder: '#fcd34d',
+  },
+  rose: {
+    label: 'Rosa coral',
+    headerBg: '#be123c',
+    headerText: '#ffffff',
+    oddBg: '#ffffff',
+    evenBg: '#fff1f2',
+    cellText: '#4c0519',
+    border: '#fecdd3',
+    outerBorder: '#fda4af',
+  },
+  minimal: {
+    label: 'Minimalista',
+    headerBg: '#ffffff',
+    headerText: '#0f172a',
+    oddBg: '#ffffff',
+    evenBg: '#ffffff',
+    cellText: '#334155',
+    border: '#e2e8f0',
+    outerBorder: 'transparent',
+  },
+  bordered: {
+    label: 'Cuadrícula marcada',
+    headerBg: '#e2e8f0',
+    headerText: '#0f172a',
+    oddBg: '#ffffff',
+    evenBg: '#f8fafc',
+    cellText: '#1e293b',
+    border: '#94a3b8',
+    outerBorder: '#64748b',
+  },
+};
 
 export const VARIANT_COLORS: Record<
   VariantStyle,
@@ -547,6 +669,26 @@ export function generateFormName(existingNames: string[]): string {
   return `frmForm${idx}`;
 }
 
+export function getTimeOptions(stepMinutes = 15): string[] {
+  const step = stepMinutes === 10 || stepMinutes === 30 ? stepMinutes : 15;
+  const options: string[] = [];
+  for (let h = 0; h < 24; h += 1) {
+    for (let m = 0; m < 60; m += step) {
+      options.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    }
+  }
+  return options;
+}
+
+export function normalizeHexColor(raw: string | undefined, fallback = '#1d4ed8'): string {
+  const val = (raw || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(val)) return val.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(val)) {
+    return `#${val[1]}${val[1]}${val[2]}${val[2]}${val[3]}${val[3]}`.toLowerCase();
+  }
+  return fallback;
+}
+
 export function createDefaultControl(
   type: ControlType,
   left: number,
@@ -768,6 +910,23 @@ export function createDefaultControl(
         borderWidth: 1,
         borderColor: '#cbd5e1',
       };
+    case 'TimePicker':
+      return {
+        ...base,
+        text: '09:00',
+        step: 15,
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+      };
+    case 'ColorPicker':
+      return {
+        ...base,
+        text: '#1d4ed8',
+        backColor: '#ffffff',
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+      };
     case 'Range':
       return {
         ...base,
@@ -883,6 +1042,22 @@ export function createDefaultControl(
         dataEntity: '',
         dataRefreshOnLoad: true,
         showRowActions: true,
+        backColor: '#ffffff',
+        borderColor: '#cbd5e1',
+        borderWidth: 1,
+        borderRadius: 6,
+      };
+    case 'SimpleTable':
+      return {
+        ...base,
+        text: 'Tabla básica',
+        columns: ['Columna 1', 'Columna 2', 'Columna 3'],
+        rows: [
+          ['Dato 1.1', 'Dato 1.2', 'Dato 1.3'],
+          ['Dato 2.1', 'Dato 2.2', 'Dato 2.3'],
+          ['Dato 3.1', 'Dato 3.2', 'Dato 3.3'],
+        ],
+        tableStyle: 'classic',
         backColor: '#ffffff',
         borderColor: '#cbd5e1',
         borderWidth: 1,

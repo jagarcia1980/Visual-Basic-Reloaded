@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {VARIANT_COLORS} from '../data/controlsCatalog';
+import {SIMPLE_TABLE_PRESETS, VARIANT_COLORS, normalizeHexColor} from '../data/controlsCatalog';
 import {ControlItem} from '../types/ui';
 import {resolveAssetSrc} from '../utils/htmlExporter';
 
@@ -372,7 +372,35 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
         </div>
       );
 
-    case 'ListBox':
+    case 'ListBox': {
+      const listItems = control.items || ['Elemento 1', 'Elemento 2'];
+      if (control.listKind === 'ul' || control.listKind === 'ol') {
+        const ListTag = control.listKind;
+        return (
+          <div
+            className="w-full h-full overflow-auto select-none p-2"
+            style={{
+              ...fontStyle,
+              backgroundColor: control.backColor || '#ffffff',
+              color: control.foreColor,
+              border: `${control.borderWidth}px solid ${control.borderColor}`,
+              borderRadius: `${control.borderRadius}px`,
+              boxShadow: shadow,
+            }}
+          >
+            <ListTag
+              className="m-0 pl-5"
+              style={{listStyleType: control.listKind === 'ul' ? 'disc' : 'decimal'}}
+            >
+              {listItems.map((it, idx) => (
+                <li key={`${it}-${idx}`} className="py-0.5">
+                  {it}
+                </li>
+              ))}
+            </ListTag>
+          </div>
+        );
+      }
       return (
         <div
           className="w-full h-full overflow-hidden select-none p-1"
@@ -385,7 +413,7 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
             boxShadow: shadow,
           }}
         >
-          {(control.items || ['Elemento 1', 'Elemento 2']).map((it, idx) => (
+          {listItems.map((it, idx) => (
             <div
               key={`${it}-${idx}`}
               className={`px-2 py-1 rounded-[3px] truncate ${
@@ -397,6 +425,7 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
           ))}
         </div>
       );
+    }
 
     case 'DateInput':
       return (
@@ -415,6 +444,53 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
           <i className="fa-regular fa-calendar text-slate-500 text-xs shrink-0 ml-2" />
         </div>
       );
+
+    case 'TimePicker': {
+      const step = control.step === 10 || control.step === 30 ? control.step : 15;
+      return (
+        <div
+          className="w-full h-full flex items-center justify-between px-2.5 select-none overflow-hidden"
+          style={{
+            ...fontStyle,
+            backgroundColor: control.backColor || '#ffffff',
+            color: control.foreColor,
+            border: `${control.borderWidth || 1}px solid ${control.borderColor}`,
+            borderRadius: `${control.borderRadius}px`,
+            boxShadow: shadow,
+          }}
+          title={`Intervalo: ${step} min (24h)`}
+        >
+          <span className="tabular-nums truncate">{control.text || '09:00'}</span>
+          <span className="flex items-center gap-1.5 shrink-0 ml-2 text-slate-500">
+            <span className="text-[10px] font-mono opacity-75">{step}m</span>
+            <i className="fa-regular fa-clock text-xs" />
+          </span>
+        </div>
+      );
+    }
+
+    case 'ColorPicker': {
+      const hex = normalizeHexColor(control.text, '#1d4ed8');
+      return (
+        <div
+          className="w-full h-full flex items-center gap-2 px-2 select-none overflow-hidden"
+          style={{
+            ...fontStyle,
+            backgroundColor: control.backColor || '#ffffff',
+            color: control.foreColor,
+            border: `${control.borderWidth || 1}px solid ${control.borderColor}`,
+            borderRadius: `${control.borderRadius}px`,
+            boxShadow: shadow,
+          }}
+        >
+          <span
+            className="w-6 h-6 rounded border border-slate-300 shrink-0"
+            style={{backgroundColor: hex}}
+          />
+          <span className="font-mono text-xs uppercase truncate">{hex}</span>
+        </div>
+      );
+    }
 
     case 'Range': {
       const min = control.min ?? 0;
@@ -778,6 +854,80 @@ export const ControlRenderer: React.FC<ControlRendererProps> = ({
               </tbody>
             </table>
           </div>
+        </div>
+      );
+    }
+
+    case 'SimpleTable': {
+      const preset = SIMPLE_TABLE_PRESETS[control.tableStyle || 'classic'] || SIMPLE_TABLE_PRESETS.classic;
+      const cols = control.columns && control.columns.length > 0 ? control.columns : ['Columna 1', 'Columna 2'];
+      const rows = control.rows || [];
+      return (
+        <div
+          className="w-full h-full overflow-auto select-none"
+          style={{
+            backgroundColor: control.backColor || '#ffffff',
+            border:
+              preset.outerBorder === 'transparent'
+                ? 'none'
+                : `${control.borderWidth || 1}px solid ${preset.outerBorder}`,
+            borderRadius: `${control.borderRadius}px`,
+            boxShadow: shadow,
+          }}
+        >
+          <table
+            className="border-collapse text-left"
+            style={{
+              width: 'max-content',
+              minWidth: '100%',
+              tableLayout: 'auto',
+              fontFamily: `'${control.fontFamily}', sans-serif`,
+              fontSize: `${control.fontSize}px`,
+            }}
+          >
+            <thead>
+              <tr>
+                {cols.map((col, i) => (
+                  <th
+                    key={`${col}-${i}`}
+                    style={{
+                      backgroundColor: preset.headerBg,
+                      color: preset.headerText,
+                      border: `1px solid ${preset.border}`,
+                      padding: '7px 12px',
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {col}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, ri) => {
+                const isEven = (ri + 1) % 2 === 0;
+                return (
+                  <tr key={ri}>
+                    {cols.map((_, ci) => (
+                      <td
+                        key={ci}
+                        style={{
+                          backgroundColor: isEven ? preset.evenBg : preset.oddBg,
+                          color: preset.cellText,
+                          border: `1px solid ${preset.border}`,
+                          padding: '6px 12px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {row[ci] ?? ''}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       );
     }

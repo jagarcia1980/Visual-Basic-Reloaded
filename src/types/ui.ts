@@ -16,6 +16,8 @@ export type ControlType =
   | 'ComboBox'
   | 'ListBox'
   | 'DateInput'
+  | 'TimePicker'
+  | 'ColorPicker'
   | 'Range'
   | 'Toggle'
   | 'Frame'
@@ -25,6 +27,7 @@ export type ControlType =
   | 'Badge'
   | 'ProgressBar'
   | 'Table'
+  | 'SimpleTable'
   | 'Divider'
   | 'HtmlBlock';
 
@@ -40,6 +43,16 @@ export type VariantStyle =
   | 'outline';
 
 export type ExportMode = 'responsive-scaled' | 'fixed' | 'bootstrap-flow';
+
+export type SimpleTableStyle =
+  | 'classic'
+  | 'modern-blue'
+  | 'slate-dark'
+  | 'emerald'
+  | 'amber'
+  | 'rose'
+  | 'minimal'
+  | 'bordered';
 
 export type OnClickAction =
   | 'none'
@@ -194,6 +207,15 @@ export interface ControlItem {
   underline?: boolean;
   hoverBackColor?: string;
   hoverForeColor?: string;
+  customCss?: string;
+  customHoverCss?: string;
+  listKind?: 'select' | 'ul' | 'ol';
+  listUlCss?: string;
+  listOlCss?: string;
+  tableStyle?: SimpleTableStyle;
+  tableHeaderCss?: string;
+  tableOddRowCss?: string;
+  tableEvenRowCss?: string;
 }
 
 export interface FormEntry {

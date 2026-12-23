@@ -1,4 +1,9 @@
-import {VARIANT_COLORS} from '../data/controlsCatalog';
+import {
+  SIMPLE_TABLE_PRESETS,
+  VARIANT_COLORS,
+  getTimeOptions,
+  normalizeHexColor,
+} from '../data/controlsCatalog';
 import {ControlItem, FormConfig, FormEntry, UiDocument} from '../types/ui';
 import {
   DEFAULT_JSONSTORAGE_API_KEY,
@@ -49,6 +54,28 @@ export function safeHref(url: string | undefined): string {
     return '#';
   }
   return trimmed;
+}
+
+/**
+ * Sanitizes free-form CSS declaration lists (e.g. "transition: transform 0.3s;")
+ * and optionally adds !important so user normal/hover rules cleanly override inline styles.
+ */
+export function sanitizeCssDeclarations(raw?: string, forceImportant = false): string {
+  if (!raw) return '';
+  const cleaned = raw
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/[{}`<>]/g, '')
+    .replace(/expression\s*\(|javascript\s*:|vbscript\s*:|@import|behavior\s*:/gi, '')
+    .replace(/\r?\n/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  if (!forceImportant) return cleaned;
+  const parts = cleaned
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.includes(':'))
+    .map((part) => (/!important\s*$/i.test(part) ? part : `${part} !important`));
+  return parts.length ? `${parts.join('; ')};` : '';
 }
 
 /**
@@ -399,10 +426,10 @@ function renderControlHtml(
 
     case 'Image': {
       const resolvedSrc = resolveAssetSrc(ctl.src, assets, previewMode);
-      inner = resolvedSrc
+      const imgEl = resolvedSrc
         ? `<img id="${id}" src="${escapeHtml(resolvedSrc)}" alt="${escapeHtml(
             ctl.alt || ctl.text,
-          )}" class="vf-image${customCls}" style="width:100%;height:100%;object-fit:cover;border:${
+          )}" class="vf-image${customCls}" style="display:block;width:100%;height:100%;object-fit:cover;border:${
             ctl.borderWidth
           }px solid ${ctl.borderColor};border-radius:${ctl.borderRadius}px;box-shadow:${shadow};" />`
         : `<div id="${id}" class="vf-image-placeholder${customCls}" style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:${
@@ -412,6 +439,16 @@ function renderControlHtml(
           }px;font-size:12px;">${useFa ? '<i class="fa-regular fa-image fa-lg"></i>' : ''}<span>${escapeHtml(
             ctl.alt || ctl.text || 'Imagen',
           )}</span></div>`;
+      const targetForm = (ctl.actionTarget || '').trim();
+      const targetHref = (ctl.href || '').trim();
+      if (targetForm) {
+        const formHref = getFormHtmlFilename(targetForm);
+        inner = `<a href="${escapeHtml(formHref)}" data-vf-open-form="${escapeHtml(targetForm)}" class="vf-image-link" style="display:block;width:100%;height:100%;text-decoration:none;border:0;outline:none;color:inherit;">${imgEl}</a>`;
+      } else if (targetHref) {
+        inner = `<a href="${escapeHtml(safeHref(targetHref))}" class="vf-image-link" style="display:block;width:100%;height:100%;text-decoration:none;border:0;outline:none;color:inherit;">${imgEl}</a>`;
+      } else {
+        inner = imgEl;
+      }
       break;
     }
 
@@ -469,7 +506,22 @@ function renderControlHtml(
     }
 
     case 'ListBox': {
-      const opts = (ctl.items || []).map((item) => {
+      const listItems = ctl.items || [];
+      if (ctl.listKind === 'ul' || ctl.listKind === 'ol') {
+        const tag = ctl.listKind;
+        const itemsHtml = listItems
+          .map((item) => `<li>${escapeHtml(item)}</li>`)
+          .join('');
+        inner = `<div id="${id}" class="vf-list-wrap${customCls}" style="width:100%;height:100%;overflow:auto;padding:8px 12px;background:${
+          ctl.backColor || '#ffffff'
+        };color:${ctl.foreColor};border:${ctl.borderWidth}px solid ${ctl.borderColor};border-radius:${
+          ctl.borderRadius
+        }px;box-shadow:${shadow};box-sizing:border-box;${fontCss}"><${tag} style="margin:0;padding-left:20px;list-style-type:${
+          tag === 'ul' ? 'disc' : 'decimal'
+        };">${itemsHtml}</${tag}></div>`;
+        break;
+      }
+      const opts = listItems.map((item) => {
         const sel = item === ctl.text ? ' selected' : '';
         return `<option value="${escapeHtml(item)}"${sel}>${escapeHtml(item)}</option>`;
       });
@@ -492,6 +544,36 @@ function renderControlHtml(
         ctl.borderRadius
       }px;box-shadow:${shadow};${fontCss}" />`;
       break;
+
+    case 'TimePicker': {
+      const step = ctl.step === 10 || ctl.step === 30 ? ctl.step : 15;
+      const options = getTimeOptions(step);
+      const selectedVal = options.includes(ctl.text) ? ctl.text : options[0] || '00:00';
+      const optsHtml = options
+        .map(
+          (time) =>
+            `<option value="${time}"${time === selectedVal ? ' selected' : ''}>${time}</option>`,
+        )
+        .join('');
+      inner = `<select id="${id}" name="${id}" data-vf-time-step="${step}" class="${
+        useBootstrap ? 'form-select ' : ''
+      }vf-time${customCls}"${disabledAttr}${requiredAttr}${fieldBinding} style="width:100%;height:100%;padding:0 10px;font-variant-numeric:tabular-nums;background:${
+        ctl.backColor || '#ffffff'
+      };color:${ctl.foreColor};border:${ctl.borderWidth || 1}px solid ${ctl.borderColor};border-radius:${
+        ctl.borderRadius
+      }px;box-shadow:${shadow};${fontCss}">${optsHtml}</select>`;
+      break;
+    }
+
+    case 'ColorPicker': {
+      const hex = normalizeHexColor(ctl.text, '#1d4ed8');
+      inner = `<label class="vf-color-wrap${customCls}" style="width:100%;height:100%;display:flex;align-items:center;gap:8px;padding:0 8px;margin:0;cursor:${
+        ctl.enabled ? 'pointer' : 'not-allowed'
+      };background:${ctl.backColor || '#ffffff'};color:${ctl.foreColor};border:${
+        ctl.borderWidth || 1
+      }px solid ${ctl.borderColor};border-radius:${ctl.borderRadius}px;box-shadow:${shadow};box-sizing:border-box;${fontCss}"><input id="${id}" name="${id}" type="color" value="${hex}"${disabledAttr}${fieldBinding} oninput="var s=this.nextElementSibling;if(s)s.textContent=this.value.toUpperCase();" style="width:28px;height:24px;padding:0;border:1px solid #cbd5e1;border-radius:4px;background:transparent;cursor:inherit;flex-shrink:0;" /><span style="font-family:'JetBrains Mono',monospace;font-size:12px;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${hex.toUpperCase()}</span></label>`;
+      break;
+    }
 
     case 'Range':
       inner = `<div style="display:flex;align-items:center;gap:10px;width:100%;height:100%;">
@@ -704,6 +786,44 @@ function renderControlHtml(
       }px;box-shadow:${shadow};"><table class="${
         useBootstrap ? 'table table-striped table-hover mb-0' : ''
       }" style="width:100%;border-collapse:collapse;"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
+      break;
+    }
+
+    case 'SimpleTable': {
+      const preset = SIMPLE_TABLE_PRESETS[ctl.tableStyle || 'classic'] || SIMPLE_TABLE_PRESETS.classic;
+      const cols = ctl.columns && ctl.columns.length > 0 ? ctl.columns : ['Columna 1', 'Columna 2'];
+      const rows = ctl.rows || [];
+      const headHtml = cols
+        .map(
+          (col) =>
+            `<th style="background:${preset.headerBg};color:${preset.headerText};border:1px solid ${preset.border};padding:7px 12px;font-weight:600;text-align:left;white-space:nowrap;">${escapeHtml(
+              col,
+            )}</th>`,
+        )
+        .join('');
+      const bodyHtml = rows
+        .map((row, ri) => {
+          const bg = (ri + 1) % 2 === 0 ? preset.evenBg : preset.oddBg;
+          const cells = cols
+            .map(
+              (_, ci) =>
+                `<td style="background:${bg};color:${preset.cellText};border:1px solid ${preset.border};padding:6px 12px;white-space:nowrap;">${escapeHtml(
+                  row[ci] ?? '',
+                )}</td>`,
+            )
+            .join('');
+          return `<tr>${cells}</tr>`;
+        })
+        .join('');
+      const borderCss =
+        preset.outerBorder === 'transparent'
+          ? 'border:0;'
+          : `border:${ctl.borderWidth || 1}px solid ${preset.outerBorder};`;
+      inner = `<div id="${id}" class="vf-simple-table-wrap${customCls}" style="width:100%;height:100%;overflow:auto;background:${
+        ctl.backColor || '#ffffff'
+      };${borderCss}border-radius:${ctl.borderRadius}px;box-shadow:${shadow};box-sizing:border-box;"><table class="vf-simple-table" style="border-collapse:collapse;width:max-content;min-width:100%;table-layout:auto;font-family:'${escapeHtml(
+        ctl.fontFamily,
+      )}',sans-serif;font-size:${ctl.fontSize}px;"><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table></div>`;
       break;
     }
 
@@ -1835,6 +1955,16 @@ function vfFitResponsive() {
     );
   }
 
+  // Open internal form when clicking linked images/elements with data-vf-open-form
+  lines.push(`  document.addEventListener("click", function (e) {
+    var formLink = e.target && e.target.closest ? e.target.closest("[data-vf-open-form]") : null;
+    if (!formLink) return;
+    var targetForm = formLink.getAttribute("data-vf-open-form") || "";
+    if (!targetForm) return;
+    e.preventDefault();
+    vfOpenForm(targetForm);
+  });`);
+
   // Smooth scroll for internal anchor/bookmark links (a[href^="#"])
   lines.push(`  document.addEventListener("click", function (e) {
     var link = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
@@ -2160,6 +2290,56 @@ ${headLinks.join('\n')}
           if (fg) decls.push(`color: ${fg} !important;`);
         }
         return decls.length ? `\n    #${lid}:hover { ${decls.join(' ')} }` : '';
+      })
+      .join('')}${sortedControls
+      .filter(
+        (c) =>
+          Boolean(
+            c.customCss?.trim() ||
+              c.customHoverCss?.trim() ||
+              c.listUlCss?.trim() ||
+              c.listOlCss?.trim() ||
+              c.tableHeaderCss?.trim() ||
+              c.tableOddRowCss?.trim() ||
+              c.tableEvenRowCss?.trim(),
+          ),
+      )
+      .map((c) => {
+        const cid = safeId(c.name, c.id);
+        const normalCss = sanitizeCssDeclarations(c.customCss, true);
+        const hoverCss = sanitizeCssDeclarations(c.customHoverCss, true);
+        const rules: string[] = [];
+        if (normalCss) {
+          rules.push(`\n    [data-vf-id="${cid}"] > :first-child { ${normalCss} }`);
+        }
+        if (hoverCss) {
+          rules.push(`\n    [data-vf-id="${cid}"]:hover > :first-child { ${hoverCss} }`);
+        }
+        if (c.type === 'ListBox') {
+          const ulCss = sanitizeCssDeclarations(c.listUlCss, true);
+          const olCss = sanitizeCssDeclarations(c.listOlCss, true);
+          if (ulCss) {
+            rules.push(`\n    [data-vf-id="${cid}"] ul { ${ulCss} }`);
+          }
+          if (olCss) {
+            rules.push(`\n    [data-vf-id="${cid}"] ol { ${olCss} }`);
+          }
+        }
+        if (c.type === 'SimpleTable') {
+          const thCss = sanitizeCssDeclarations(c.tableHeaderCss, true);
+          const oddCss = sanitizeCssDeclarations(c.tableOddRowCss, true);
+          const evenCss = sanitizeCssDeclarations(c.tableEvenRowCss, true);
+          if (thCss) {
+            rules.push(`\n    [data-vf-id="${cid}"] th { ${thCss} }`);
+          }
+          if (oddCss) {
+            rules.push(`\n    [data-vf-id="${cid}"] tbody tr:nth-child(odd) > td { ${oddCss} }`);
+          }
+          if (evenCss) {
+            rules.push(`\n    [data-vf-id="${cid}"] tbody tr:nth-child(even) > td { ${evenCss} }`);
+          }
+        }
+        return rules.join('');
       })
       .join('')}
     .vf-table-wrap tbody tr:nth-child(odd) { background-color: #ffffff; }
